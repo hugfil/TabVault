@@ -274,33 +274,277 @@ vistas.pesquisa = async (params) => {
   buscar(q);
 };
 
+// ------------------------------------------------------------------ escolher (diálogo genérico)
+function escolher({ titulo, texto = "", opcoes, criar = null, placeholderCriar = "Criar nova…" }) {
+  const dlg = $("#dlg-escolher"), form = $("form", dlg);
+  form.reset();
+  $(".dlg-titulo", dlg).textContent = titulo;
+  $(".dlg-texto", dlg).textContent = texto;
+  $(".dlg-criar", dlg).hidden = !criar;
+  form.novo.placeholder = placeholderCriar;
+  form.filtro.hidden = opcoes.length < 8;
+  const box = $(".dlg-opcoes", dlg);
+  return new Promise((resolve) => {
+    let feito = false;
+    const fim = (v) => { if (feito) return; feito = true; dlg.close(); resolve(v); };
+    const desenhar = () => {
+      const f = form.filtro.value.toLowerCase();
+      box.innerHTML = "";
+      const vis = opcoes.filter(o => !f || o.rotulo.toLowerCase().includes(f));
+      if (!vis.length) box.innerHTML = `<p class="muted peq">Nada para escolher.</p>`;
+      for (const o of vis.slice(0, 300)) {
+        const b = h(`<button type="button" class="sec">${esc(o.rotulo)}</button>`).firstChild;
+        b.onclick = () => fim(o.valor);
+        box.append(b);
+      }
+    };
+    form.filtro.oninput = desenhar;
+    desenhar();
+    form.onsubmit = async (ev) => {
+      if (ev.submitter?.value !== "criar") return;
+      ev.preventDefault();
+      const nome = form.novo.value.trim(); if (!nome) return;
+      try { fim(await criar(nome)); } catch (e) { alert(e.message); }
+    };
+    dlg.onclose = () => fim(null);
+    dlg.showModal();
+  });
+}
+
+let estadoCache = null;
+async function estado() { return estadoCache ??= await api("/api/estado"); }
+const juntar = (a, b) => (a ? `${a}/${b}` : b);
+const paiDe = (p) => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+const nomeDe = (p) => p.split("/").pop();
+
+async function escolherPastaVirtual(titulo) {
+  const todas = await api("/api/virtuais");
+  return escolher({
+    titulo, opcoes: todas.map(v => ({ valor: v.id, rotulo: v.caminho })), placeholderCriar: "Nova pasta virtual (na raiz)…",
+    criar: async (nome) => (await post("/api/virtuais", { nome })).id,
+  });
+}
+async function escolherPastaDisco(titulo, texto) {
+  const todas = await api("/api/disco/pastas");
+  return escolher({
+    titulo, texto, opcoes: todas.map(p => ({ valor: p, rotulo: p ? "📁 " + p.replaceAll("/", " › ") : "📁 (pasta principal do arquivo)" })),
+  });
+}
+async function moverNoDisco(caminhos, destino) {
+  const r = await post("/api/disco/mover", { caminhos, destino });
+  if (r.erros.length) alert("Não foi possível mover:\n" + r.erros.map(e => `• ${e.caminho}: ${e.erro}`).join("\n"));
+  return r;
+}
+function chips(fonte) {
+  const c = (id, rot, href) => `<a class="chip ${fonte === id ? "ativo" : ""}" href="${href}">${rot}</a>`;
+  return `<div class="chips">${c("arquivo", "Arquivo", "#/pastas")}${c("virtuais", "Pastas virtuais", "#/virtuais")}${c("tags", "Tags", "#/tags")}${c("recebidos", "Recebidos do telemóvel", "#/pastas?fonte=recebidos")}${c("historico", "Histórico", "#/historico")}</div>`;
+}
+const aviso2 = (m) => { aviso(m, true); setTimeout(() => aviso(""), 2500); };
+
+let selecionar = false;
 vistas.pastas = async (params) => {
   const fonte = params.get("fonte") || "arquivo", pasta = params.get("pasta") || "";
-  const r = await api(`/api/pastas?fonte=${fonte}&pasta=${encodeURIComponent(pasta)}`);
+  const [r, st] = await Promise.all([api(`/api/pastas?fonte=${fonte}&pasta=${encodeURIComponent(pasta)}`), estado()]);
+  const podeDisco = fonte === "arquivo" && st.organizar_disco;
   const partes = pasta ? pasta.split("/") : [];
   const nomeRaiz = fonte === "arquivo" ? "Arquivo" : "Recebidos do telemóvel";
+  const urlPasta = (p) => `#/pastas?fonte=${fonte}&pasta=${encodeURIComponent(p)}`;
   let mig = `<a href="#/pastas?fonte=${fonte}">${nomeRaiz}</a>`;
-  partes.forEach((p, i) => { mig += ` / <a href="#/pastas?fonte=${fonte}&pasta=${encodeURIComponent(partes.slice(0, i + 1).join("/"))}">${esc(p)}</a>`; });
-  app.innerHTML = `
-    <div class="chips"><a class="chip ${fonte === "arquivo" ? "ativo" : ""}" href="#/pastas">Arquivo</a>
-      <a class="chip ${fonte === "recebidos" ? "ativo" : ""}" href="#/pastas?fonte=recebidos">Recebidos do telemóvel</a></div>
-    <div class="migalhas">${mig}</div><div id="conteudo"></div>`;
+  partes.forEach((p, i) => { mig += ` / <a href="${urlPasta(partes.slice(0, i + 1).join("/"))}">${esc(p)}</a>`; });
+  app.innerHTML = `${chips(fonte)}
+    <div class="migalhas">${mig}</div>
+    ${fonte === "arquivo" ? `<div class="barra-acoes">
+      <button class="sec peq" id="sel">${selecionar ? "✓ Terminar seleção" : "☐ Selecionar"}</button>
+      ${podeDisco ? `<button class="sec peq" id="mk">＋ Nova pasta no disco</button>
+        ${pasta ? `<button class="sec peq" id="ren">Mudar nome desta pasta</button><button class="sec peq" id="mv">Mover esta pasta…</button>` : ""}` : ""}
+    </div>` : ""}
+    <div id="conteudo"></div>`;
   const c = $("#conteudo");
-  if (!r.pastas.length && !r.ficheiros.length) { c.innerHTML = `<div class="vazio">Pasta vazia.</div>`; return; }
-  const ul = h(`<ul class="lista"></ul>`).firstChild;
-  for (const p of r.pastas) {
-    const caminho = pasta ? `${pasta}/${p.nome}` : p.nome;
-    ul.append(h(`<li><span>📁</span><a class="principal" href="#/pastas?fonte=${fonte}&pasta=${encodeURIComponent(caminho)}">
-      <div class="titulo">${esc(p.nome)}</div><div class="sub">${p.n} ficheiro(s)</div></a></li>`));
+  if (!r.pastas.length && !r.ficheiros.length) c.innerHTML = `<div class="vazio">Pasta vazia.</div>`;
+  else {
+    const ul = h(`<ul class="lista"></ul>`).firstChild;
+    for (const p of r.pastas) {
+      const caminho = juntar(pasta, p.nome);
+      ul.append(h(`<li>${selecionar ? `<input type="checkbox" data-pasta="${esc(caminho)}">` : ""}<span>📁</span><a class="principal" href="${urlPasta(caminho)}">
+        <div class="titulo">${esc(p.nome)}</div><div class="sub">${p.n ? p.n + " ficheiro(s)" : "sem tablaturas"}</div></a></li>`));
+    }
+    for (const f of r.ficheiros) {
+      const li = itemFicheiro(f);
+      if (selecionar) li.prepend(h(`<input type="checkbox" data-key="${f.key}" data-rel="${esc(f.relpath)}">`));
+      ul.append(li);
+    }
+    c.append(ul);
   }
-  r.ficheiros.forEach(f => ul.append(itemFicheiro(f)));
-  c.append(ul);
-  if (r.ficheiros.length > 1) {
+  if (selecionar) {
+    const barra = h(`<div class="selecao"><span id="nsel">0 selecionados</span><span class="espaco"></span>
+      ${podeDisco ? `<button id="s-mv">Mover no disco…</button>` : ""}
+      <button id="s-vf">＋ Pasta virtual</button><button id="s-tag">＋ Tag</button><button id="s-lista">＋ Lista</button></div>`);
+    c.append(barra);
+    const marcados = () => [...app.querySelectorAll("input[type=checkbox]:checked")];
+    const chaves = () => marcados().filter(x => x.dataset.key).map(x => ({ key: x.dataset.key }));
+    app.querySelectorAll("input[type=checkbox]").forEach(x => x.onchange = () => { $("#nsel").textContent = `${marcados().length} selecionados`; });
+    const precisa = (lista) => { if (!lista.length) { alert("Seleciona primeiro um ou mais ficheiros."); return false; } return true; };
+    const mvB = $("#s-mv");
+    if (mvB) mvB.onclick = async () => {
+      const caminhos = marcados().map(x => x.dataset.rel || x.dataset.pasta);
+      if (!precisa(caminhos)) return;
+      const destino = await escolherPastaDisco(`Mover ${caminhos.length} item(s) para…`, "Os ficheiros são movidos no disco. Nada é apagado nem substituído, e podes desfazer no Histórico.");
+      if (destino == null) return;
+      const res = await moverNoDisco(caminhos, destino);
+      if (res.feitos.length) aviso2(`${res.feitos.length} item(s) movido(s).`);
+      route();
+    };
+    $("#s-vf").onclick = async () => {
+      const ks = chaves(); if (!precisa(ks)) return;
+      const id = await escolherPastaVirtual(`Pôr ${ks.length} ficheiro(s) na pasta virtual…`); if (id == null) return;
+      await post(`/api/virtuais/${id}/itens`, { chaves: ks.map(k => k.key) }); aviso2("Adicionado à pasta virtual.");
+    };
+    $("#s-tag").onclick = async () => {
+      const ks = chaves(); if (!precisa(ks)) return;
+      const tags = await api("/api/tags");
+      const tag = await escolher({ titulo: `Tag para ${ks.length} ficheiro(s)`, opcoes: tags.map(t => ({ valor: t.tag, rotulo: t.tag })), placeholderCriar: "Nova tag (ex.: Drop D)…", criar: async (n) => n });
+      if (!tag) return;
+      await post("/api/tags", { chaves: ks.map(k => k.key), tag }); aviso2(`Tag «${tag}» adicionada.`);
+    };
+    $("#s-lista").onclick = () => { const ks = chaves(); if (precisa(ks)) dialogoLista(ks.map(k => r.ficheiros.find(f => f.key === k.key))); };
+  } else if (r.ficheiros.length > 1) {
     const b = h(`<p><button class="sec">＋ Adicionar os ${r.ficheiros.length} ficheiros desta pasta a uma lista</button></p>`);
     b.querySelector("button").onclick = () => dialogoLista(r.ficheiros);
     c.append(b);
   }
+  const sel = $("#sel"); if (sel) sel.onclick = () => { selecionar = !selecionar; route(); };
+  const mk = $("#mk");
+  if (mk) mk.onclick = async () => {
+    const nome = prompt(`Nome da nova pasta${pasta ? ` dentro de «${nomeDe(pasta)}»` : ""}:`); if (!nome) return;
+    try { await post("/api/disco/criar-pasta", { pasta, nome }); route(); } catch (e) { alert(e.message); }
+  };
+  const ren = $("#ren");
+  if (ren) ren.onclick = async () => {
+    const nome = prompt("Novo nome da pasta:", nomeDe(pasta)); if (!nome || nome === nomeDe(pasta)) return;
+    try { const x = await post("/api/disco/mudar-nome", { caminho: pasta, nome }); location.hash = urlPasta(x.caminho); } catch (e) { alert(e.message); }
+  };
+  const mv = $("#mv");
+  if (mv) mv.onclick = async () => {
+    const destino = await escolherPastaDisco(`Mover a pasta «${nomeDe(pasta)}» para…`, "Nada é apagado nem substituído, e podes desfazer no Histórico.");
+    if (destino == null) return;
+    const res = await moverNoDisco([pasta], destino);
+    if (res.feitos.length) location.hash = urlPasta(res.feitos[0].para);
+  };
 };
+
+vistas.virtuais = async (params, id) => {
+  id = +id || 0;
+  const r = id ? await api(`/api/virtuais/${id}`) : { id: 0, trilho: [], pastas: (await api("/api/virtuais")).filter(v => !v.parent_id), ficheiros: [] };
+  let mig = `<a href="#/virtuais">Pastas virtuais</a>`;
+  r.trilho.forEach(t => { mig += ` / <a href="#/virtuais/${t.id}">${esc(t.name)}</a>`; });
+  app.innerHTML = `${chips("virtuais")}
+    <div class="migalhas">${mig}</div>
+    <p class="muted peq">${id ? "" : "As pastas virtuais só existem na app: organizam as tuas tablaturas de outra maneira (ex.: Rock › Anos 80) sem mexer no disco. Um ficheiro pode estar em várias."}</p>
+    <div class="barra-acoes"><button class="sec peq" id="nova">＋ ${id ? "Subpasta" : "Pasta virtual"}</button>
+      ${id ? `<button class="sec peq" id="ren">Mudar nome</button><button class="sec peq" id="mv">Mover…</button><button class="sec peq" id="del">Apagar pasta virtual</button>` : ""}</div>
+    <div id="conteudo"></div>`;
+  const c = $("#conteudo");
+  if (!r.pastas.length && !r.ficheiros.length) c.innerHTML = `<div class="vazio">${id ? "Vazia. Junta ficheiros com «Organizar» ao abrir uma música, ou com «Selecionar» nas pastas do arquivo." : "Ainda não há pastas virtuais."}</div>`;
+  else {
+    const ul = h(`<ul class="lista"></ul>`).firstChild;
+    for (const p of r.pastas) ul.append(h(`<li><span>🗂️</span><a class="principal" href="#/virtuais/${p.id}"><div class="titulo">${esc(p.name)}</div><div class="sub">${p.n} ficheiro(s)</div></a></li>`));
+    for (const f of r.ficheiros) {
+      let li;
+      if (f.disponivel) li = itemFicheiro(f);
+      else li = h(`<li><span class="tipo">?</span><span class="principal"><div class="titulo muted">Ficheiro não encontrado</div><div class="sub">Pode ter sido apagado ou o disco está desligado</div></span></li>`).firstChild;
+      const b = h(`<button class="sec peq" title="Tirar desta pasta virtual">✕</button>`).firstChild;
+      b.onclick = async () => { await api(`/api/virtuais/${id}/itens/${f.key}`, { method: "DELETE" }); route(); };
+      li.append(b); ul.append(li);
+    }
+    c.append(ul);
+  }
+  $("#nova").onclick = async () => { const nome = prompt("Nome da pasta virtual:"); if (!nome) return; const x = await post("/api/virtuais", { nome, pai: id || null }); location.hash = `#/virtuais/${x.id}`; };
+  if (!id) return;
+  const atual = r.trilho[r.trilho.length - 1];
+  $("#ren").onclick = async () => { const nome = prompt("Novo nome:", atual.name); if (nome) { await post(`/api/virtuais/${id}`, { nome }, "PUT"); route(); } };
+  $("#mv").onclick = async () => {
+    const todas = await api("/api/virtuais");
+    const pai = await escolher({ titulo: `Mover «${atual.name}» para dentro de…`, opcoes: [{ valor: 0, rotulo: "(raiz)" }, ...todas.filter(v => v.id !== id).map(v => ({ valor: v.id, rotulo: v.caminho }))] });
+    if (pai == null) return;
+    try { await post(`/api/virtuais/${id}`, { pai: pai || null }, "PUT"); route(); } catch (e) { alert(e.message); }
+  };
+  $("#del").onclick = async () => {
+    if (!confirm(`Apagar a pasta virtual «${atual.name}» e as subpastas virtuais?\n\nOs ficheiros NÃO são apagados: só deixam de estar nesta pasta virtual.`)) return;
+    await api(`/api/virtuais/${id}`, { method: "DELETE" });
+    location.hash = r.trilho.length > 1 ? `#/virtuais/${r.trilho[r.trilho.length - 2].id}` : "#/virtuais";
+  };
+};
+
+vistas.tags = async (params) => {
+  const tag = params.get("tag");
+  if (!tag) {
+    const tags = await api("/api/tags");
+    app.innerHTML = `${chips("tags")}
+      <p class="muted peq">Tags são etiquetas livres (ex.: afinação, dificuldade, «para aprender»). Adicionas ao abrir uma música, em «Organizar». Também contam na pesquisa.</p>
+      ${tags.length ? `<div class="nuvem">${tags.map(t => `<a class="etiqueta" style="padding-right:.7em" href="#/tags?tag=${encodeURIComponent(t.tag)}">${esc(t.tag)} <span class="muted">${t.n}</span></a>`).join("")}</div>` : `<div class="vazio">Ainda não há tags.</div>`}`;
+    return;
+  }
+  const fs = await api(`/api/tags/ficheiros?tag=${encodeURIComponent(tag)}`);
+  app.innerHTML = `${chips("tags")}<div class="migalhas"><a href="#/tags">Tags</a> / ${esc(tag)}</div><div id="c"></div>`;
+  const ul = h(`<ul class="lista"></ul>`).firstChild;
+  fs.forEach(f => ul.append(itemFicheiro(f)));
+  $("#c").append(fs.length ? ul : h(`<div class="vazio">Nenhum ficheiro com esta tag.</div>`));
+};
+
+vistas.historico = async () => {
+  const ops = await api("/api/historico");
+  const nomes = { criar_pasta: "Criar pasta", mover: "Mover", mudar_nome: "Mudar nome", desfazer: "Desfazer" };
+  app.innerHTML = `${chips("historico")}
+    <p class="muted peq">Tudo o que a app mudou no disco. Nada é apagado nem substituído. «Desfazer» volta a pôr o ficheiro ou a pasta onde estava. Este registo também fica em <code>dados\\historico.txt</code>.</p>
+    <div id="c"></div>`;
+  if (!ops.length) { $("#c").innerHTML = `<div class="vazio">Ainda não houve alterações no disco.</div>`; return; }
+  const ul = h(`<ul class="lista hist"></ul>`).firstChild;
+  for (const o of ops) {
+    const quando = new Date(o.time * 1000).toLocaleString("pt-PT");
+    const desc = o.op === "criar_pasta" ? esc(o.destino) : `${esc(o.origem)}<br>→ ${esc(o.destino)}`;
+    const li = h(`<li><div class="principal ${o.desfeita_por ? "desfeita" : ""}"><div class="titulo">${nomes[o.op] || o.op} ${o.tipo === "pasta" ? "📁" : ""}</div>
+      <div class="sub caminho" style="white-space:normal">${desc}</div><div class="sub">${quando}${o.desfaz ? ` · desfez a operação nº ${o.desfaz}` : ""}${o.desfeita_por ? " · desfeita" : ""}</div></div>
+      ${!o.desfeita_por && o.op !== "criar_pasta" ? `<button class="sec peq">↶ Desfazer</button>` : ""}</li>`).firstChild;
+    const b = li.querySelector("button");
+    if (b) b.onclick = async () => { try { await post(`/api/historico/${o.id}/desfazer`); aviso2("Desfeito."); route(); } catch (e) { alert(e.message); } };
+    ul.append(li);
+  }
+  $("#c").append(ul);
+};
+
+async function painelOrganizar(f, el) {
+  const st = await estado();
+  const [tags, todasTags] = [f.tags || [], await api("/api/tags").catch(() => [])];
+  el.innerHTML = `<div class="cartao"><h2>Organizar</h2>
+    <div class="peq muted">Tags</div>
+    <div class="etiquetas" id="o-tags">${tags.map(t => `<span class="etiqueta">${esc(t)}<button data-t="${esc(t)}" title="Tirar">✕</button></span>`).join("")}
+      <form id="o-tagf" class="linha" style="flex:1;min-width:12em"><input type="text" name="t" list="o-dl" placeholder="Nova tag (ex.: Drop D)"><button class="sec peq">＋</button></form>
+      <datalist id="o-dl">${todasTags.map(t => `<option value="${esc(t.tag)}">`).join("")}</datalist></div>
+    <div class="peq muted">Pastas virtuais</div>
+    <div class="etiquetas">${(f.pastas_virtuais || []).map(v => `<span class="etiqueta vf"><a href="#/virtuais/${v.id}" style="text-decoration:none">${esc(v.caminho)}</a><button data-vf="${v.id}" title="Tirar">✕</button></span>`).join("")}
+      <button class="sec peq" id="o-vf">＋ Pasta virtual</button></div>
+    ${f.source === "arquivo" && st.organizar_disco ? `<div class="peq muted">No disco</div>
+      <div class="etiquetas"><button class="sec peq" id="o-ren">Mudar nome do ficheiro</button><button class="sec peq" id="o-mv">Mover para outra pasta…</button></div>` : ""}
+  </div>`;
+  const recarregar = () => route();
+  el.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => { await post("/api/tags/remover", { chave: f.key, tag: b.dataset.t }); recarregar(); });
+  el.querySelectorAll("[data-vf]").forEach(b => b.onclick = async () => { await api(`/api/virtuais/${b.dataset.vf}/itens/${f.key}`, { method: "DELETE" }); recarregar(); });
+  $("#o-tagf").onsubmit = async (e) => { e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; await post("/api/tags", { chaves: [f.key], tag: t }); recarregar(); };
+  $("#o-vf").onclick = async () => { const id = await escolherPastaVirtual("Pôr na pasta virtual…"); if (id == null) return; await post(`/api/virtuais/${id}/itens`, { chaves: [f.key] }); recarregar(); };
+  const irPara = (chave) => { const q = location.hash.split("?")[1]; location.hash = `#/ver/${chave}${q ? "?" + q : ""}`; };
+  const ren = $("#o-ren");
+  if (ren) ren.onclick = async () => {
+    const nome = prompt("Novo nome do ficheiro:", f.filename); if (!nome || nome === f.filename) return;
+    try { const x = await post("/api/disco/mudar-nome", { caminho: f.relpath, nome }); aviso2("Nome mudado."); irPara(x.chave); } catch (e) { alert(e.message); }
+  };
+  const mv = $("#o-mv");
+  if (mv) mv.onclick = async () => {
+    const destino = await escolherPastaDisco(`Mover «${f.filename}» para…`, "O ficheiro é movido no disco. Nada é apagado nem substituído, e podes desfazer no Histórico.");
+    if (destino == null) return;
+    const res = await moverNoDisco([f.relpath], destino);
+    if (res.feitos.length) { aviso2("Ficheiro movido."); irPara(res.feitos[0].chave); }
+  };
+}
 
 vistas.listas = async () => {
   let listas = null;
@@ -427,8 +671,10 @@ vistas.ver = async (params, key) => {
       <div class="muted peq caminho">${esc(f.relpath || "")}</div></div></div>
     <div class="ferramentas" id="ferr"></div>
     <div id="corpo"><p class="muted">A carregar…</p></div>
-    ${navLista}`;
+    ${navLista}
+    <div id="organizar"></div>`;
   const ferr = $("#ferr"), corpo = $("#corpo");
+  if (!isOffline && f.tags) painelOrganizar(f, $("#organizar")).catch(() => { });
   const botoesComuns = `<span class="espaco"></span>
     ${isOffline ? "" : `<button class="sec peq" id="addl">＋ Lista</button>`}
     <a class="btn sec peq" href="${ficheiroUrl}" target="_blank" rel="noopener">Abrir original</a>`;
@@ -565,7 +811,7 @@ vistas.enviar = async () => {
 };
 
 vistas.definicoes = async () => {
-  const st = await api("/api/estado");
+  const st = estadoCache = await api("/api/estado");
   const cont = {};
   for (const c of st.contagens) cont[c.source] = (cont[c.source] || 0) + c.n;
   const porTipo = st.contagens.filter(c => c.source === "arquivo").map(c => `${TIPOS[c.kind] || c.kind}: ${c.n}`).join(" · ");
@@ -606,7 +852,7 @@ async function route() {
   const partes = caminho.split("/").filter(Boolean);
   const nome = partes[0] || "pesquisa";
   const vista = vistas[nome] || vistas.pesquisa;
-  document.querySelectorAll("#topo nav a").forEach(a => a.classList.toggle("ativo", a.dataset.nav === (nome === "lista" ? "listas" : nome)));
+  document.querySelectorAll("#topo nav a").forEach(a => a.classList.toggle("ativo", a.dataset.nav === ({ lista: "listas", virtuais: "pastas", tags: "pastas", historico: "pastas" }[nome] || nome)));
   try {
     await vista(params, partes[1]);
     if (!["ver"].includes(nome)) window.scrollTo(0, 0);

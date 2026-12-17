@@ -109,3 +109,22 @@ dialog .dlg-listas { display: flex; flex-direction: column; gap: .4em; margin: .
 dialog .dlg-listas button { justify-content: space-between; }
 dialog menu { padding: 0; margin: .8em 0 0; display: flex; justify-content: flex-end; }
 code, .caminho { font-family: var(--mono); font-size: .9em; word-break: break-all; }
+
+dialog .dlg-opcoes { display: flex; flex-direction: column; gap: .3em; margin: .7em 0; max-height: 45vh; overflow: auto; }
+dialog .dlg-opcoes button { justify-content: flex-start; text-align: left; white-space: normal; }
+.etiquetas { display: flex; flex-wrap: wrap; gap: .35em; align-items: center; margin: .3em 0 .6em; }
+.etiqueta { display: inline-flex; align-items: center; gap: .3em; background: var(--line); border-radius: 99px;
+  padding: .15em .35em .15em .7em; font-size: .9em; text-decoration: none; }
+.etiqueta button { background: transparent; color: var(--muted); padding: 0 .35em; font-size: 1em; }
+.etiqueta.vf { background: #e5dcf3; } :root.escuro .etiqueta.vf { background: #3b3150; }
+.nuvem { display: flex; flex-wrap: wrap; gap: .5em; }
+.nuvem a { text-decoration: none; }
+.barra-acoes { display: flex; gap: .4em; flex-wrap: wrap; margin: .2em 0 .8em; }
+.lista li input[type=checkbox] { width: 1.3em; height: 1.3em; flex: none; }
+.selecao { position: sticky; bottom: 0; background: var(--top); color: var(--top-fg); padding: .6em .8em; border-radius: 10px;
+  display: flex; gap: .4em; flex-wrap: wrap; align-items: center; margin-top: .8em; }
+.selecao button { padding: .4em .7em; }
+.hist li { align-items: flex-start; }
+.hist .desfeita { opacity: .55; text-decoration: line-through; }
+[hidden] { display: none !important; }
+a.chip { text-decoration: none; }

@@ -1,11 +1,15 @@
 """Servidor local de tablaturas.
 
-Corre no PC Windows, indexa o arquivo (SÓ LEITURA) e serve a app web
-para o telemóvel Android na rede de casa.
+Corre no PC Windows, indexa o arquivo e serve a app web para o telemóvel
+Android na rede de casa.
 
-Regra de ouro: este programa NUNCA escreve, move nem apaga nada dentro da
-pasta do arquivo. Tudo o que é escrito (índice, listas, ficheiros vindos do
-telemóvel) vai para a pasta 'dados' da própria app.
+Regras de ouro:
+  * NUNCA apaga nada no arquivo e NUNCA escreve por cima de um ficheiro.
+  * O conteúdo dos ficheiros do arquivo nunca é alterado (só lido).
+  * O arquivo só muda quando o utilizador pede explicitamente para criar uma
+    pasta, mover ou mudar o nome (ver organizar.py), e tudo fica no histórico.
+  * Índice, listas, tags, pastas virtuais e ficheiros vindos do telemóvel
+    ficam na pasta 'dados' da própria app.
 """
 import configparser
 import json
@@ -28,12 +32,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from db import DB  # noqa: E402
 from metadata import decode_text  # noqa: E402
+from organizar import Organizer, OrgError  # noqa: E402
 
 APP_DIR = Path(__file__).resolve().parent
 BASE_DIR = APP_DIR.parent
 STATIC_DIR = APP_DIR / "static"
 CONFIG_FILE = BASE_DIR / "config.ini"
-VERSION = "0.1"
+VERSION = "0.2"
 
 MAX_UPLOAD = 200 * 1024 * 1024
 
@@ -47,6 +52,7 @@ def load_config():
     arquivo = (g.get("arquivo") or "").strip().strip('"')
     dados = (g.get("dados") or "dados").strip().strip('"')
     porta = int(g.get("porta") or 8765)
+    organizar = (g.get("organizar_disco") or "sim").strip().lower() not in ("nao", "não", "no", "0", "false")
     dados_p = Path(dados)
     if not dados_p.is_absolute():
         dados_p = BASE_DIR / dados_p
@@ -54,7 +60,7 @@ def load_config():
         arquivo = arquivo.replace("\\", "/")
     if arquivo and not Path(arquivo).is_absolute():
         arquivo = str((BASE_DIR / arquivo).resolve())
-    return {"arquivo": arquivo, "dados": dados_p.resolve(), "porta": porta}
+    return {"arquivo": arquivo, "dados": dados_p.resolve(), "porta": porta, "organizar_disco": organizar}
 
 
 def save_config(arquivo: str):
@@ -91,6 +97,7 @@ class State:
         self.inbox.mkdir(exist_ok=True)
         self.db = DB(self.data_dir / "indice.db")
         self.index_lock = threading.Lock()
+        self.org = Organizer(self)
 
     def roots(self):
         return {"arquivo": self.archive, "recebidos": self.inbox}
@@ -205,6 +212,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def read_body(self, limit=MAX_UPLOAD) -> bytes:
         n = int(self.headers.get("Content-Length") or 0)
+        self._body_read = True
         if n > limit:
             raise ValueError("ficheiro demasiado grande")
         return self.rfile.read(n) if n else b""
@@ -248,6 +256,21 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch("PUT")
 
     def dispatch(self, method):
+        self._body_read = False
+        try:
+            self._dispatch(method)
+        finally:
+            # corpo do pedido que ninguém leu: descartar, para não estragar o pedido seguinte (keep-alive)
+            n = int(self.headers.get("Content-Length") or 0)
+            if not self._body_read and 0 < n <= MAX_UPLOAD:
+                try:
+                    self.rfile.read(n)
+                except OSError:
+                    pass
+            elif not self._body_read and n > MAX_UPLOAD:
+                self.close_connection = True
+
+    def _dispatch(self, method):
         url = urlparse(self.path)
         path = unquote(url.path)
         qs = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -299,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
             "contagens": st.db.counts(),
             "endereco": f"http://{lan_ip()}:{st.cfg['porta']}",
             "local": self.is_local(),
+            "organizar_disco": st.cfg.get("organizar_disco", True),
         })
 
     def api_reindex(self, qs):
@@ -324,12 +348,16 @@ class Handler(BaseHTTPRequestHandler):
         src = qs.get("fonte", "arquivo")
         if src not in ("arquivo", "recebidos"):
             return self.error_json(400, "fonte inválida")
-        self.send_json(STATE.db.browse(src, qs.get("pasta", "")))
+        pasta = qs.get("pasta", "")
+        dirs = STATE.org.subdirs(pasta) if src == "arquivo" else None
+        self.send_json(STATE.db.browse(src, pasta, dirs))
 
     def api_info(self, qs, key):
         rec = STATE.db.get(key)
         if not rec:
             return self.error_json(404, "não encontrado")
+        rec["tags"] = STATE.db.tags_for(key)
+        rec["pastas_virtuais"] = STATE.db.vfolders_for(key)
         self.send_json(rec)
 
     def api_file(self, qs, key):
@@ -433,6 +461,79 @@ class Handler(BaseHTTPRequestHandler):
             while chunk := tmp.read(256 * 1024):
                 self.wfile.write(chunk)
 
+    # tags
+    def api_tags(self, qs):
+        self.send_json(STATE.db.all_tags())
+
+    def api_tag_files(self, qs):
+        self.send_json(STATE.db.files_with_tag(qs.get("tag", "")))
+
+    def api_tag_add(self, qs):
+        b = self.read_json()
+        STATE.db.tag_add([str(k) for k in b.get("chaves") or []], str(b.get("tag") or ""))
+        self.send_json({"ok": True})
+
+    def api_tag_remove(self, qs):
+        b = self.read_json()
+        STATE.db.tag_remove(str(b.get("chave")), str(b.get("tag")))
+        self.send_json({"ok": True})
+
+    # pastas virtuais
+    def api_vf_all(self, qs):
+        self.send_json(STATE.db.vf_all())
+
+    def api_vf_get(self, qs, fid):
+        data = STATE.db.vf_get(int(fid))
+        if data is None:
+            return self.error_json(404, "pasta virtual não encontrada")
+        self.send_json(data)
+
+    def api_vf_create(self, qs):
+        b = self.read_json()
+        self.send_json({"id": STATE.db.vf_create(b.get("pai") or None, str(b.get("nome") or ""))})
+
+    def api_vf_update(self, qs, fid):
+        b = self.read_json()
+        if "nome" in b:
+            STATE.db.vf_rename(int(fid), str(b["nome"]))
+        if "pai" in b:
+            STATE.db.vf_move(int(fid), b["pai"] or None)
+        self.send_json({"ok": True})
+
+    def api_vf_delete(self, qs, fid):
+        STATE.db.vf_delete(int(fid))
+        self.send_json({"ok": True})
+
+    def api_vf_add(self, qs, fid):
+        STATE.db.vf_add(int(fid), [str(k) for k in self.read_json().get("chaves") or []])
+        self.send_json({"ok": True})
+
+    def api_vf_remove(self, qs, fid, key):
+        STATE.db.vf_remove(int(fid), key)
+        self.send_json({"ok": True})
+
+    # organizar o disco
+    def api_disk_dirs(self, qs):
+        self.send_json(STATE.org.list_dirs())
+
+    def api_disk_mkdir(self, qs):
+        b = self.read_json()
+        self.send_json(STATE.org.create_folder(str(b.get("pasta") or ""), str(b.get("nome") or "")))
+
+    def api_disk_rename(self, qs):
+        b = self.read_json()
+        self.send_json(STATE.org.rename(str(b.get("caminho") or ""), str(b.get("nome") or "")))
+
+    def api_disk_move(self, qs):
+        b = self.read_json()
+        self.send_json(STATE.org.move([str(x) for x in b.get("caminhos") or []], str(b.get("destino") or "")))
+
+    def api_history(self, qs):
+        self.send_json(STATE.db.ops())
+
+    def api_undo(self, qs, op_id):
+        self.send_json(STATE.org.undo(int(op_id)))
+
 
 ROUTES = [
     ("GET", r"/api/estado", Handler.api_status),
@@ -452,6 +553,23 @@ ROUTES = [
     ("POST", r"/api/listas/(\d+)/itens", Handler.api_list_add),
     ("DELETE", r"/api/listas/(\d+)/itens/([0-9a-f]{16})", Handler.api_list_remove),
     ("GET", r"/api/listas/(\d+)/zip", Handler.api_list_zip),
+    ("GET", r"/api/tags", Handler.api_tags),
+    ("GET", r"/api/tags/ficheiros", Handler.api_tag_files),
+    ("POST", r"/api/tags", Handler.api_tag_add),
+    ("POST", r"/api/tags/remover", Handler.api_tag_remove),
+    ("GET", r"/api/virtuais", Handler.api_vf_all),
+    ("GET", r"/api/virtuais/(\d+)", Handler.api_vf_get),
+    ("POST", r"/api/virtuais", Handler.api_vf_create),
+    ("PUT", r"/api/virtuais/(\d+)", Handler.api_vf_update),
+    ("DELETE", r"/api/virtuais/(\d+)", Handler.api_vf_delete),
+    ("POST", r"/api/virtuais/(\d+)/itens", Handler.api_vf_add),
+    ("DELETE", r"/api/virtuais/(\d+)/itens/([0-9a-f]{16})", Handler.api_vf_remove),
+    ("GET", r"/api/disco/pastas", Handler.api_disk_dirs),
+    ("POST", r"/api/disco/criar-pasta", Handler.api_disk_mkdir),
+    ("POST", r"/api/disco/mudar-nome", Handler.api_disk_rename),
+    ("POST", r"/api/disco/mover", Handler.api_disk_move),
+    ("GET", r"/api/historico", Handler.api_history),
+    ("POST", r"/api/historico/(\d+)/desfazer", Handler.api_undo),
 ]
 
 

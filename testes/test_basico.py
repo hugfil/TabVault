@@ -137,5 +137,100 @@ class TestServidor(unittest.TestCase):
 
 import urllib.parse  # noqa: E402
 
+
+def conteudos(p: Path):
+    """Multiconjunto dos conteúdos de todos os ficheiros (ignora onde estão)."""
+    return sorted(hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob("*") if f.is_file())
+
+
+class TestOrganizar(unittest.TestCase):
+    """Mover / mudar nome / criar pasta / desfazer: nada é apagado nem substituído."""
+
+    def setUp(self):
+        import server
+        self.server = server
+        self.tmp = Path(tempfile.mkdtemp())
+        self.arquivo = self.tmp / "arquivo"
+        shutil.copytree(EXEMPLOS, self.arquivo)
+        server.CONFIG_FILE = self.tmp / "config.ini"
+        server.CONFIG_FILE.write_text(f"[geral]\narquivo = {self.arquivo}\ndados = {self.tmp / 'dados'}\n", encoding="utf-8")
+        self.st = server.State()
+        self.st._reindex()
+        self.db, self.org = self.st.db, self.st.org
+        self.antes = conteudos(self.arquivo)
+
+    def tearDown(self):
+        self.db.conn.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def chave(self, q):
+        return self.db.search(q)[0]["key"]
+
+    def test_mover_mudar_nome_desfazer(self):
+        k = self.chave("greensleeves")
+        lid = self.db.list_create("L"); self.db.list_add(lid, k)
+        self.db.tag_add([k], "Drop D")
+        vf = self.db.vf_create(None, "Folk"); self.db.vf_add(vf, [k])
+
+        self.org.create_folder("", "Folk")
+        self.org.move(["Tradicional"], "Folk")
+        r = self.org.rename("Folk/Tradicional/Greensleeves.cho", "Greensleeves v2")
+        self.assertEqual(r["caminho"], "Folk/Tradicional/Greensleeves v2.cho")   # extensão mantida
+        novo = r["chave"]
+        self.assertTrue((self.arquivo / "Folk/Tradicional/Greensleeves v2.cho").is_file())
+        # listas, tags e pastas virtuais seguem o ficheiro
+        self.assertEqual(self.db.list_get(lid)["itens"][0]["key"], novo)
+        self.assertEqual(self.db.tags_for(novo), ["Drop D"])
+        self.assertEqual(self.db.vf_get(vf)["ficheiros"][0]["key"], novo)
+        self.assertEqual(self.db.search("drop")[0]["key"], novo)               # tag pesquisável
+        self.assertEqual(conteudos(self.arquivo), self.antes)
+
+        # desfazer tudo pela ordem inversa
+        for op in [o for o in self.db.ops() if o["op"] != "criar_pasta"]:
+            self.org.undo(op["id"])
+        self.assertTrue((self.arquivo / "Tradicional/Greensleeves.cho").is_file())
+        self.assertEqual(self.db.list_get(lid)["itens"][0]["relpath"], "Tradicional/Greensleeves.cho")
+        self.assertEqual(conteudos(self.arquivo), self.antes)
+        with self.assertRaises(ValueError):
+            self.org.undo(self.db.ops()[-1]["id"])                              # criar pasta não se desfaz
+
+    def test_recusas(self):
+        org = self.org
+        with self.assertRaises(ValueError):    # destino já existe: nunca substitui
+            org.rename("Tradicional/Scarborough Fair.txt", "Greensleeves.cho")
+        (self.arquivo / "Exercícios" / "Greensleeves.cho").write_text("outra versão", encoding="utf-8")
+        self.antes = conteudos(self.arquivo)
+        r = org.move(["Tradicional/Greensleeves.cho"], "Exercícios")
+        self.assertEqual(len(r["erros"]), 1)
+        for mau in ("../fora.txt", "a/b", "x:y", "CON", "nome.", ""):
+            with self.assertRaises(ValueError):
+                org.rename("Tradicional/Scarborough Fair.txt", mau)
+        with self.assertRaises(ValueError):
+            org.move(["Tradicional/Scarborough Fair.txt"], "../..")
+        self.assertEqual(org.move(["Tradicional"], "Tradicional")["erros"][0]["caminho"], "Tradicional")
+        with self.assertRaises(ValueError):
+            org.create_folder("", "Tradicional")
+        self.assertEqual(conteudos(self.arquivo), self.antes)
+        self.assertTrue(all(o["op"] for o in self.db.ops()) and not self.db.ops())  # nada foi registado
+
+    def test_movido_fora_da_app(self):
+        k = self.chave("greensleeves")
+        self.db.tag_add([k], "Dedilhado")
+        os.rename(self.arquivo / "Tradicional" / "Greensleeves.cho", self.arquivo / "Beethoven" / "Greens.cho")
+        self.st._reindex()
+        novo = self.db.search("dedilhado")[0]
+        self.assertEqual(novo["relpath"], "Beethoven/Greens.cho")
+
+    def test_pastas_virtuais(self):
+        a = self.db.vf_create(None, "Rock"); b = self.db.vf_create(a, "Anos 80")
+        self.assertEqual(self.db.vf_all()[1]["caminho"], "Rock › Anos 80")
+        with self.assertRaises(ValueError):
+            self.db.vf_move(a, b)                                               # dentro de si própria
+        self.db.vf_add(b, [self.chave("ode")])
+        self.db.vf_delete(a)                                                    # apaga só o virtual
+        self.assertEqual(self.db.vf_all(), [])
+        self.assertEqual(conteudos(self.arquivo), self.antes)
+
+
 if __name__ == "__main__":
     unittest.main()
