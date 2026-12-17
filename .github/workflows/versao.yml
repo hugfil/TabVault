@@ -31,13 +31,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          while read -r tag msg; do
+          tr -d '\r' < .github/versoes-antigas.txt | while read -r tag; do
             [ -z "$tag" ] && continue
             if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
               sha=$(git log --format=%H --grep="^$tag - " | tail -n1)
               if [ -n "$sha" ]; then git tag -a "$tag" "$sha" -m "Versão ${tag#v}" && git push origin "$tag"; fi
             fi
-          done < .github/versoes-antigas.txt
+          done
 
       - uses: actions/setup-python@v6
         with:
