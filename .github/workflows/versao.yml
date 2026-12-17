@@ -22,7 +22,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -39,7 +39,7 @@ jobs:
             fi
           done < .github/versoes-antigas.txt
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -86,7 +86,7 @@ jobs:
           $exe = "dist\TabVault-Setup-${{ steps.v.outputs.versao }}.exe"
           (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() + "  TabVault-Setup-${{ steps.v.outputs.versao }}.exe" | Out-File -Encoding ascii "$exe.sha256"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: TabVault-Setup-${{ steps.v.outputs.versao }}
           path: dist/TabVault-Setup-*
@@ -101,6 +101,6 @@ jobs:
             echo "A v$V já está publicada. Para publicar, aumente VERSION em app/server.py."
             exit 0
           fi
-          python installer/notas.py "$V" > notas.md
+          python installer/notas.py "$V" notas.md
           gh release create "v$V" dist/TabVault-Setup-$V.exe dist/TabVault-Setup-$V.exe.sha256 \
             --target "$GITHUB_SHA" --title "TabVault $V" --notes-file notas.md
