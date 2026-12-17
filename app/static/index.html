@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d2733">
+<title>Tablaturas</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="topo">
+  <a href="#/" class="marca" aria-label="Início">🎸 <span>Tablaturas</span></a>
+  <nav>
+    <a href="#/" data-nav="pesquisa">Pesquisar</a>
+    <a href="#/pastas" data-nav="pastas">Pastas</a>
+    <a href="#/listas" data-nav="listas">Listas</a>
+    <a href="#/enviar" data-nav="enviar">Enviar</a>
+    <a href="#/definicoes" data-nav="definicoes" aria-label="Definições">⚙︎</a>
+  </nav>
+</header>
+<div id="aviso" hidden></div>
+<main id="app"></main>
+
+<dialog id="dlg-lista">
+  <form method="dialog">
+    <h3>Adicionar à lista</h3>
+    <p class="dlg-nome"></p>
+    <div class="dlg-listas"></div>
+    <div class="linha">
+      <input type="text" name="nova" placeholder="Nova lista…" autocomplete="off">
+      <button value="nova" class="sec">Criar</button>
+    </div>
+    <menu><button value="cancel" class="sec">Fechar</button></menu>
+  </form>
+</dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>

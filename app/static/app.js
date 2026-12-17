@@ -1,0 +1,625 @@
+/* Tablaturas — app web (PC e Android). Sem dependências externas. */
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const app = $("#app");
+const OFFLINE_CACHE = "tablaturas-ficheiros-v1";
+const TIPOS = { "": "Todos", texto: "Texto", chordpro: "ChordPro", guitarpro: "Guitar Pro", pdf: "PDF", musicxml: "MusicXML", imagem: "Imagem" };
+const TEXTO_EXTS = ["texto", "chordpro"];
+
+// ------------------------------------------------------------------ utilitários
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function h(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; }
+function tamanho(n) { if (n == null) return ""; if (n < 1024) return n + " B"; if (n < 1048576) return (n / 1024).toFixed(0) + " KB"; return (n / 1048576).toFixed(1) + " MB"; }
+function rotulo(f) { return f.artist ? `${f.artist} — ${f.title}` : f.title; }
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("tab." + k)) ?? d; } catch { return d; } },
+  set(k, v) { localStorage.setItem("tab." + k, JSON.stringify(v)); },
+};
+const prefs = Object.assign({ tamanho: 16, escuro: false }, store.get("prefs", {}));
+function guardarPrefs() { store.set("prefs", prefs); aplicarPrefs(); }
+function aplicarPrefs() {
+  document.documentElement.classList.toggle("escuro", !!prefs.escuro);
+  document.documentElement.style.setProperty("--font-size", prefs.tamanho + "px");
+}
+aplicarPrefs();
+
+let online = true;
+function aviso(msg, ok = false) {
+  const el = $("#aviso");
+  el.hidden = !msg; el.textContent = msg || ""; el.classList.toggle("ok", ok);
+}
+function marcarOnline(v) {
+  if (online === v) return;
+  online = v;
+  aviso(v ? "" : "Sem ligação ao PC — a mostrar só as listas guardadas no telemóvel.");
+  if (v) enviarPendentes();
+}
+
+async function api(path, opts = {}) {
+  let r;
+  try {
+    r = await fetch(path, opts);
+  } catch (e) {
+    marcarOnline(false);
+    throw Object.assign(new Error("offline"), { offline: true });
+  }
+  marcarOnline(true);
+  const ct = r.headers.get("content-type") || "";
+  const body = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(body?.erro || `Erro ${r.status}`);
+  return body;
+}
+const post = (p, obj, method = "POST") => api(p, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj || {}) });
+
+// ------------------------------------------------------------------ armazenamento offline (telemóvel)
+const podeOffline = "caches" in window && window.isSecureContext;
+function listasOffline() { return store.get("offline", {}); }
+
+async function guardarListaOffline(id, progresso) {
+  const lista = await api(`/api/listas/${id}`);
+  const cache = await caches.open(OFFLINE_CACHE);
+  const itens = lista.itens.filter(i => i.disponivel);
+  let feitos = 0;
+  for (const it of itens) {
+    const urls = [`/api/ficheiro/${it.key}`, `/api/info/${it.key}`];
+    if (TEXTO_EXTS.includes(it.kind)) urls.push(`/api/texto/${it.key}`);
+    for (const u of urls) {
+      const r = await fetch(u, { cache: "no-store" });
+      if (r.ok) await cache.put(u, r);
+    }
+    progresso?.(++feitos, itens.length);
+  }
+  if (itens.some(i => ["guitarpro", "musicxml"].includes(i.kind))) {
+    // leitor de Guitar Pro também tem de ficar no telemóvel
+    const at = "/vendor/alphatab/";
+    await Promise.all([at + "alphaTab.min.js", at + "font/Bravura.woff2", at + "font/Bravura.woff", at + "soundfont/sonivox.sf2"]
+      .map(u => fetch(u).catch(() => null)));
+  }
+  const todas = listasOffline();
+  todas[id] = { ...lista, guardada: Date.now() };
+  store.set("offline", todas);
+  await limparCache();
+  return lista;
+}
+async function removerListaOffline(id) {
+  const todas = listasOffline(); delete todas[id]; store.set("offline", todas);
+  await limparCache();
+}
+async function limparCache() {
+  // apaga do telemóvel ficheiros que já não pertencem a nenhuma lista guardada
+  if (!podeOffline) return;
+  const precisos = new Set();
+  for (const l of Object.values(listasOffline())) for (const i of l.itens) precisos.add(i.key);
+  const cache = await caches.open(OFFLINE_CACHE);
+  for (const req of await cache.keys()) {
+    const m = new URL(req.url).pathname.match(/\/api\/\w+\/([0-9a-f]{16})$/);
+    if (m && !precisos.has(m[1])) await cache.delete(req);
+  }
+}
+async function atualizarTodasOffline() {
+  for (const id of Object.keys(listasOffline())) {
+    try { await guardarListaOffline(id); } catch (e) { if (e.offline) return; }
+  }
+}
+function infoOffline(key) {
+  for (const l of Object.values(listasOffline())) {
+    const it = l.itens.find(i => i.key === key);
+    if (it) return { ...it, filename: it.filename || it.label + it.ext };
+  }
+  return null;
+}
+
+// Cópias editadas no telemóvel sem ligação: ficam em fila e seguem para o PC depois.
+async function enviarFicheiro(nome, dados) {
+  return api("/api/enviar", { method: "POST", headers: { "X-Nome": encodeURIComponent(nome) }, body: dados });
+}
+async function enviarPendentes() {
+  const fila = store.get("pendentes", []);
+  if (!fila.length) return;
+  const resto = [];
+  for (const p of fila) {
+    try { await enviarFicheiro(p.nome, new Blob([p.texto], { type: "text/plain" })); }
+    catch { resto.push(p); }
+  }
+  store.set("pendentes", resto);
+  if (resto.length < fila.length) aviso(`${fila.length - resto.length} cópia(s) editada(s) enviada(s) para o PC.`, true);
+}
+
+// ------------------------------------------------------------------ acordes / transposição
+const NOTAS_S = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const NOTAS_B = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const IDX = { C: 0, "B#": 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, Fb: 4, "E#": 5, F: 5, "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11, Cb: 11 };
+const RE_ACORDE = /^[A-G][#b]?(?:m|min|maj|M|dim|aug|sus|add|º|°|\+|-)?[0-9]*(?:\([^)]*\))?(?:(?:sus|add|maj|M|b|#|\+|-)?[0-9]+)*(?:\/[A-G][#b]?)?$/;
+const OUTROS_TOKENS = /^(?:\||\|\||x\d+|\d+x|N\.?C\.?|-+|\(|\)|%|\.{2,}|\/)$/i;
+
+function transporNota(n, semi, bemois) {
+  const i = IDX[n]; if (i == null) return n;
+  return (bemois ? NOTAS_B : NOTAS_S)[(i + semi + 120) % 12];
+}
+function transporAcorde(ac, semi) {
+  if (!semi) return ac;
+  return ac.replace(/^([A-G][#b]?)/, (m) => transporNota(m, semi, m.includes("b")))
+           .replace(/\/([A-G][#b]?)/, (m, n) => "/" + transporNota(n, semi, n.includes("b")));
+}
+function linhaDeAcordes(linha) {
+  const tokens = linha.trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return false;
+  let acordes = 0;
+  for (const t of tokens) {
+    if (RE_ACORDE.test(t)) acordes++;
+    else if (!OUTROS_TOKENS.test(t)) return false;
+  }
+  return acordes > 0;
+}
+function transporLinha(linha, semi) {
+  // mantém as colunas o mais possível alinhadas com a letra
+  let out = "", divida = 0;
+  for (const parte of linha.split(/(\s+)/)) {
+    if (/^\s+$/.test(parte)) {
+      const n = Math.max(1, parte.length - divida); divida = Math.max(0, divida - (parte.length - 1));
+      out += " ".repeat(n);
+    } else if (parte) {
+      const novo = RE_ACORDE.test(parte) ? transporAcorde(parte, semi) : parte;
+      divida += novo.length - parte.length;
+      out += `\u0000${novo}\u0001`;
+    }
+  }
+  return esc(out).replace(/\u0000([^\u0001]*)\u0001/g, (m, a) => RE_ACORDE.test(a) ? `<span class="ac">${a}</span>` : a);
+}
+function renderTexto(texto, semi) {
+  return texto.split(/\r?\n/).map(l => linhaDeAcordes(l) ? transporLinha(l, semi) : esc(l)).join("\n");
+}
+function renderChordPro(texto, semi) {
+  let html = "", emRefrao = false, emTab = false;
+  for (const linha of texto.split(/\r?\n/)) {
+    const d = linha.match(/^\s*\{\s*([\w_]+)\s*(?:[:\s]\s*(.*?))?\s*\}\s*$/);
+    if (d) {
+      const k = d[1].toLowerCase(), v = d[2] || "";
+      if (["soc", "start_of_chorus"].includes(k)) { html += `<div class="refrao">`; emRefrao = true; }
+      else if (["eoc", "end_of_chorus"].includes(k) && emRefrao) { html += `</div>`; emRefrao = false; }
+      else if (["sot", "start_of_tab"].includes(k)) { html += `<pre>`; emTab = true; }
+      else if (["eot", "end_of_tab"].includes(k)) { html += `</pre>`; emTab = false; }
+      else if (["c", "comment", "ci", "comment_italic", "cb", "comment_box", "chorus"].includes(k)) html += `<div><span class="coment">${esc(v || "Refrão")}</span></div>`;
+      else if (["capo"].includes(k)) html += `<div><span class="coment">Capo ${esc(v)}</span></div>`;
+      continue; // title/artist/etc. já aparecem no cabeçalho
+    }
+    if (emTab) { html += esc(linha) + "\n"; continue; }
+    if (!linha.trim()) { html += `<div class="vazia"></div>`; continue; }
+    if (!linha.includes("[")) { html += `<div class="l"><span class="s"><span>${esc(linha)}</span></span></div>`; continue; }
+    const partes = linha.split(/\[([^\]]*)\]/);
+    let seg = `<span class="s"><span class="c"></span><span>${esc(partes[0])}</span></span>`;
+    if (!partes[0]) seg = "";
+    for (let i = 1; i < partes.length; i += 2) {
+      const ac = transporAcorde(partes[i], semi), txt = partes[i + 1] || "";
+      seg += `<span class="s"><span class="c">${esc(ac)}</span><span>${esc(txt) || " "}</span></span>`;
+    }
+    html += `<div class="l">${seg}</div>`;
+  }
+  if (emRefrao) html += "</div>";
+  return html;
+}
+
+// ------------------------------------------------------------------ diálogo "adicionar à lista"
+async function dialogoLista(itens) {
+  const dlg = $("#dlg-lista");
+  let listas;
+  try { listas = await api("/api/listas"); } catch (e) { alert("Só é possível mudar listas com ligação ao PC."); return; }
+  $(".dlg-nome", dlg).textContent = itens.length === 1 ? rotulo(itens[0]) : `${itens.length} ficheiros`;
+  const box = $(".dlg-listas", dlg);
+  box.innerHTML = listas.length ? "" : `<p class="muted peq">Ainda não há listas. Cria uma abaixo.</p>`;
+  for (const l of listas) {
+    const b = h(`<button type="button" class="sec">${esc(l.name)} <span class="muted">${l.n}</span></button>`).firstChild;
+    b.onclick = async () => { await post(`/api/listas/${l.id}/itens`, { chaves: itens.map(i => i.key) }); dlg.close(); aviso(`Adicionado a «${l.name}».`, true); setTimeout(() => aviso(""), 2500); };
+    box.append(b);
+  }
+  const form = $("form", dlg); form.reset();
+  form.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "nova") return;
+    ev.preventDefault();
+    const nome = form.nova.value.trim(); if (!nome) return;
+    const { id } = await post("/api/listas", { nome });
+    await post(`/api/listas/${id}/itens`, { chaves: itens.map(i => i.key) });
+    dlg.close(); aviso(`Criada a lista «${nome}».`, true); setTimeout(() => aviso(""), 2500);
+  };
+  dlg.showModal();
+}
+
+function itemFicheiro(f, extra = "") {
+  const sub = [f.artist, f.album, f.source === "recebidos" ? "📱 cópia recebida" : "", f.relpath].filter(Boolean).join(" · ");
+  const li = h(`<li>
+    <span class="tipo ${esc(f.kind)}">${esc(f.ext.replace(".", ""))}</span>
+    <a class="principal" href="#/ver/${f.key}${extra}">
+      <div class="titulo">${esc(f.title)}</div>
+      <div class="sub">${esc(sub)}</div>
+      ${f.trecho ? `<div class="trecho">${esc(f.trecho).replace(/«/g, "<b>").replace(/»/g, "</b>")}</div>` : ""}
+    </a>
+    <button class="sec peq" title="Adicionar a uma lista">＋ Lista</button></li>`).firstChild;
+  li.querySelector("button").onclick = () => dialogoLista([f]);
+  return li;
+}
+
+// ------------------------------------------------------------------ vistas
+const vistas = {};
+
+vistas.pesquisa = async (params) => {
+  const q = params.get("q") || "", tipo = params.get("tipo") || "";
+  app.innerHTML = `
+    <form class="pesquisa"><input type="search" name="q" placeholder="Música, artista ou letra…" value="${esc(q)}" autocomplete="off" autofocus>
+      <button>Pesquisar</button></form>
+    <div class="chips">${Object.entries(TIPOS).map(([k, v]) => `<button type="button" class="chip ${k === tipo ? "ativo" : ""}" data-tipo="${k}">${v}</button>`).join("")}</div>
+    <div id="res"><p class="muted">A carregar…</p></div>`;
+  const form = $("form", app);
+  const ir = (t = tipo) => { location.hash = `#/?q=${encodeURIComponent(form.q.value)}&tipo=${t}`; };
+  form.onsubmit = (e) => { e.preventDefault(); ir(); };
+  let t; form.q.oninput = () => { clearTimeout(t); t = setTimeout(() => buscar(form.q.value), 250); };
+  app.querySelectorAll(".chip").forEach(b => b.onclick = () => ir(b.dataset.tipo));
+  const res = $("#res");
+  async function buscar(texto) {
+    try {
+      const r = await api(`/api/pesquisa?q=${encodeURIComponent(texto)}&tipo=${tipo}`);
+      if (!r.length) { res.innerHTML = `<div class="vazio">${texto ? "Nada encontrado." : "O índice está vazio. Confirma a pasta do arquivo em ⚙︎ Definições."}</div>`; return; }
+      const ul = h(`<ul class="lista"></ul>`).firstChild;
+      r.forEach(f => ul.append(itemFicheiro(f)));
+      res.innerHTML = `<p class="muted peq">${r.length === 200 ? "Primeiros 200 resultados" : r.length + " resultado(s)"}</p>`;
+      res.append(ul);
+    } catch (e) {
+      if (e.offline) return vistas.listas(params);
+      res.innerHTML = `<p class="erro-txt">${esc(e.message)}</p>`;
+    }
+  }
+  buscar(q);
+};
+
+vistas.pastas = async (params) => {
+  const fonte = params.get("fonte") || "arquivo", pasta = params.get("pasta") || "";
+  const r = await api(`/api/pastas?fonte=${fonte}&pasta=${encodeURIComponent(pasta)}`);
+  const partes = pasta ? pasta.split("/") : [];
+  const nomeRaiz = fonte === "arquivo" ? "Arquivo" : "Recebidos do telemóvel";
+  let mig = `<a href="#/pastas?fonte=${fonte}">${nomeRaiz}</a>`;
+  partes.forEach((p, i) => { mig += ` / <a href="#/pastas?fonte=${fonte}&pasta=${encodeURIComponent(partes.slice(0, i + 1).join("/"))}">${esc(p)}</a>`; });
+  app.innerHTML = `
+    <div class="chips"><a class="chip ${fonte === "arquivo" ? "ativo" : ""}" href="#/pastas">Arquivo</a>
+      <a class="chip ${fonte === "recebidos" ? "ativo" : ""}" href="#/pastas?fonte=recebidos">Recebidos do telemóvel</a></div>
+    <div class="migalhas">${mig}</div><div id="conteudo"></div>`;
+  const c = $("#conteudo");
+  if (!r.pastas.length && !r.ficheiros.length) { c.innerHTML = `<div class="vazio">Pasta vazia.</div>`; return; }
+  const ul = h(`<ul class="lista"></ul>`).firstChild;
+  for (const p of r.pastas) {
+    const caminho = pasta ? `${pasta}/${p.nome}` : p.nome;
+    ul.append(h(`<li><span>📁</span><a class="principal" href="#/pastas?fonte=${fonte}&pasta=${encodeURIComponent(caminho)}">
+      <div class="titulo">${esc(p.nome)}</div><div class="sub">${p.n} ficheiro(s)</div></a></li>`));
+  }
+  r.ficheiros.forEach(f => ul.append(itemFicheiro(f)));
+  c.append(ul);
+  if (r.ficheiros.length > 1) {
+    const b = h(`<p><button class="sec">＋ Adicionar os ${r.ficheiros.length} ficheiros desta pasta a uma lista</button></p>`);
+    b.querySelector("button").onclick = () => dialogoLista(r.ficheiros);
+    c.append(b);
+  }
+};
+
+vistas.listas = async () => {
+  let listas = null;
+  try { listas = await api("/api/listas"); } catch (e) { if (!e.offline) throw e; }
+  const off = listasOffline();
+  app.innerHTML = `<h1>Listas</h1>
+    ${listas ? `<form class="linha" id="nova"><input type="text" name="nome" placeholder="Nome da nova lista (ex.: Ensaio sábado)"><button>Criar</button></form><br>` : ""}
+    <div id="ls"></div>
+    <div class="cartao peq" style="margin-top:1.2em">
+      <h2>📱 No telemóvel</h2>
+      ${podeOffline
+        ? `<p>As listas marcadas com «Guardar no telemóvel» ficam disponíveis sem ligação ao PC. Quando voltares a casa, carrega em «Atualizar listas guardadas» para receber as alterações (sentido único: PC → telemóvel).</p>
+           ${Object.keys(off).length && listas ? `<button class="sec" id="atualizar">⟳ Atualizar listas guardadas</button> <span id="atu-msg" class="muted"></span>` : ""}`
+        : `<p>O modo offline não está ativo neste endereço (o browser só o permite em <code>https</code> ou com uma opção do Chrome — vê o LEIA-ME, secção «Modo offline no Android»). Entretanto podes usar «Descarregar ZIP» em cada lista.</p>`}
+    </div>`;
+  const ls = $("#ls");
+  const fonte = listas || Object.values(off).map(l => ({ id: l.id, name: l.name, n: l.itens.length }));
+  if (!fonte.length) ls.innerHTML = `<div class="vazio">${listas ? "Ainda não tens listas. Cria uma acima, ou usa «＋ Lista» na pesquisa." : "Sem ligação ao PC e sem listas guardadas no telemóvel."}</div>`;
+  else {
+    const ul = h(`<ul class="lista"></ul>`).firstChild;
+    for (const l of fonte) {
+      const g = off[l.id];
+      ul.append(h(`<li><span>🎵</span><a class="principal" href="#/lista/${l.id}"><div class="titulo">${esc(l.name)}</div>
+        <div class="sub">${l.n} música(s)${g ? ` · 📱 guardada ${new Date(g.guardada).toLocaleDateString("pt-PT")}` : ""}</div></a></li>`));
+    }
+    ls.append(ul);
+  }
+  const f = $("#nova");
+  if (f) f.onsubmit = async (e) => { e.preventDefault(); const { id } = await post("/api/listas", { nome: f.nome.value }); location.hash = `#/lista/${id}`; };
+  const b = $("#atualizar");
+  if (b) b.onclick = async () => { b.disabled = true; $("#atu-msg").textContent = "A atualizar…"; await atualizarTodasOffline(); $("#atu-msg").textContent = "Atualizadas."; b.disabled = false; };
+};
+
+vistas.lista = async (params, id) => {
+  let lista, isOffline = false;
+  try { lista = await api(`/api/listas/${id}`); }
+  catch (e) { if (!e.offline || !listasOffline()[id]) throw e; lista = listasOffline()[id]; isOffline = true; }
+  const guardada = !!listasOffline()[id];
+  app.innerHTML = `
+    <div class="migalhas"><a href="#/listas">← Listas</a></div>
+    <div class="linha"><h1 style="margin:0">${esc(lista.name)}</h1><span class="espaco"></span>
+      ${isOffline ? `<span class="muted peq">📱 cópia no telemóvel</span>` : `<button class="sec peq" id="ren">Mudar nome</button><button class="sec peq" id="del">Apagar lista</button>`}</div>
+    ${isOffline ? "" : `<div class="linha" style="margin:.8em 0">
+      ${podeOffline ? `<button id="off">${guardada ? "⟳ Atualizar no telemóvel" : "📱 Guardar no telemóvel"}</button>${guardada ? `<button class="sec" id="unoff">Tirar do telemóvel</button>` : ""}` : ""}
+      <a class="btn sec" href="/api/listas/${id}/zip">⬇ Descarregar ZIP</a></div>
+      <div class="barra-progresso" hidden><div></div></div>`}
+    <div id="itens"></div>`;
+  const box = $("#itens");
+  if (!lista.itens.length) box.innerHTML = `<div class="vazio">Lista vazia. Usa «＋ Lista» na pesquisa ou nas pastas.</div>`;
+  else {
+    const ul = h(`<ul class="lista"></ul>`).firstChild;
+    lista.itens.forEach((it, i) => {
+      const li = h(`<li><span class="muted">${i + 1}.</span>
+        ${it.disponivel ? `<span class="tipo ${esc(it.kind)}">${esc((it.ext || "").replace(".", ""))}</span>` : `<span class="tipo">?</span>`}
+        <a class="principal" href="${it.disponivel ? `#/ver/${it.key}?lista=${id}` : "javascript:void 0"}">
+          <div class="titulo">${esc(it.label)}</div>
+          <div class="sub">${it.disponivel ? esc(it.relpath) : "Ficheiro já não está no arquivo (ou o disco está desligado)"}</div></a>
+        ${isOffline ? "" : `<button class="sec peq" data-a="up" title="Subir">↑</button><button class="sec peq" data-a="down" title="Descer">↓</button><button class="sec peq" data-a="rm" title="Tirar da lista">✕</button>`}</li>`).firstChild;
+      li.querySelectorAll("button").forEach(b => b.onclick = async () => {
+        const ordem = lista.itens.map(x => x.key);
+        if (b.dataset.a === "rm") await api(`/api/listas/${id}/itens/${it.key}`, { method: "DELETE" });
+        else {
+          const j = b.dataset.a === "up" ? i - 1 : i + 1;
+          if (j < 0 || j >= ordem.length) return;
+          [ordem[i], ordem[j]] = [ordem[j], ordem[i]];
+          await post(`/api/listas/${id}`, { ordem }, "PUT");
+        }
+        route();
+      });
+      ul.append(li);
+    });
+    box.append(ul);
+  }
+  if (isOffline) return;
+  $("#ren").onclick = async () => { const n = prompt("Novo nome:", lista.name); if (n) { await post(`/api/listas/${id}`, { nome: n }, "PUT"); route(); } };
+  $("#del").onclick = async () => {
+    if (!confirm(`Apagar a lista «${lista.name}»? (Os ficheiros do arquivo não são tocados.)`)) return;
+    await api(`/api/listas/${id}`, { method: "DELETE" }); if (podeOffline) await removerListaOffline(id); location.hash = "#/listas";
+  };
+  const off = $("#off");
+  if (off) off.onclick = async () => {
+    off.disabled = true; const barra = $(".barra-progresso"); barra.hidden = false;
+    try {
+      await guardarListaOffline(id, (a, t) => { barra.firstChild.style.width = `${(100 * a / t).toFixed(0)}%`; });
+      aviso(`«${lista.name}» guardada no telemóvel.`, true); setTimeout(() => aviso(""), 2500);
+    } catch (e) { alert("Falhou: " + e.message); }
+    route();
+  };
+  const un = $("#unoff");
+  if (un) un.onclick = async () => { await removerListaOffline(id); route(); };
+};
+
+let atApi = null, rolagem = null;
+function pararExtras() {
+  if (atApi) { try { atApi.destroy(); } catch { } atApi = null; }
+  if (rolagem) { clearInterval(rolagem); rolagem = null; }
+}
+
+vistas.ver = async (params, key) => {
+  let f, isOffline = false;
+  try { f = await api(`/api/info/${key}`); }
+  catch (e) {
+    if (!e.offline) throw e;
+    // sem ligação: tenta a cópia guardada no telemóvel
+    try { const r = await fetch(`/api/info/${key}`); if (r.ok) f = await r.json(); } catch { }
+    f = f || infoOffline(key); isOffline = true;
+    if (!f) { app.innerHTML = `<div class="vazio">Esta música não está guardada no telemóvel.</div>`; return; }
+  }
+  const listaId = params.get("lista");
+  let navLista = "";
+  const lista = listaId ? (listasOffline()[listaId] || await api(`/api/listas/${listaId}`).catch(() => null)) : null;
+  if (lista) {
+    const disp = lista.itens.filter(i => i.disponivel);
+    const i = disp.findIndex(x => x.key === key);
+    const ant = disp[i - 1], seg = disp[i + 1];
+    navLista = `<div class="nav-lista">
+      ${ant ? `<a class="btn sec" href="#/ver/${ant.key}?lista=${listaId}">← ${esc(ant.label)}</a>` : "<span></span>"}
+      <a class="btn sec" href="#/lista/${listaId}">${esc(lista.name)} (${i + 1}/${disp.length})</a>
+      ${seg ? `<a class="btn sec" href="#/ver/${seg.key}?lista=${listaId}">${esc(seg.label)} →</a>` : "<span></span>"}</div>`;
+  }
+  const ficheiroUrl = `/api/ficheiro/${key}`;
+  app.innerHTML = `
+    <div class="ver-topo"><div><h1>${esc(f.title)}</h1><div class="muted">${esc([f.artist, f.album].filter(Boolean).join(" · "))}</div>
+      <div class="muted peq caminho">${esc(f.relpath || "")}</div></div></div>
+    <div class="ferramentas" id="ferr"></div>
+    <div id="corpo"><p class="muted">A carregar…</p></div>
+    ${navLista}`;
+  const ferr = $("#ferr"), corpo = $("#corpo");
+  const botoesComuns = `<span class="espaco"></span>
+    ${isOffline ? "" : `<button class="sec peq" id="addl">＋ Lista</button>`}
+    <a class="btn sec peq" href="${ficheiroUrl}" target="_blank" rel="noopener">Abrir original</a>`;
+
+  if (TEXTO_EXTS.includes(f.kind)) {
+    let semi = 0;
+    const texto = await (await fetch(`/api/texto/${key}`)).text();
+    ferr.innerHTML = `
+      <span class="grupo"><button data-a="f-">A−</button><span id="fs">${prefs.tamanho}</span><button data-a="f+">A+</button></span>
+      <span class="grupo" title="Transpor"><button data-a="t-">♭</button><span id="ts">0</span><button data-a="t+">♯</button></span>
+      <span class="grupo" title="Rolagem automática"><button data-a="r">▶︎ Rolar</button><button data-a="r-">−</button><span id="rs">3</span><button data-a="r+">+</button></span>
+      <button class="sec peq" data-a="edit">✎ Editar cópia</button>${botoesComuns}`;
+    let vel = 3;
+    const desenhar = () => {
+      corpo.innerHTML = f.kind === "chordpro" ? `<div class="cp">${renderChordPro(texto, semi)}</div>` : `<div class="tab-texto">${renderTexto(texto, semi)}</div>`;
+    };
+    desenhar();
+    ferr.onclick = (ev) => {
+      const a = ev.target.closest("[data-a]")?.dataset.a; if (!a) return;
+      if (a === "f+" || a === "f-") { prefs.tamanho = Math.min(40, Math.max(10, prefs.tamanho + (a === "f+" ? 1 : -1))); guardarPrefs(); $("#fs").textContent = prefs.tamanho; }
+      if (a === "t+" || a === "t-") { semi = (semi + (a === "t+" ? 1 : -1) + 12) % 12; const s = semi > 6 ? semi - 12 : semi; $("#ts").textContent = s > 0 ? "+" + s : s; semi = s; desenhar(); }
+      if (a === "r") {
+        if (rolagem) { clearInterval(rolagem); rolagem = null; ev.target.textContent = "▶︎ Rolar"; }
+        else { rolagem = setInterval(() => window.scrollBy(0, 1), 140 - vel * 12); ev.target.textContent = "⏸ Parar"; }
+      }
+      if (a === "r+" || a === "r-") {
+        vel = Math.min(10, Math.max(1, vel + (a === "r+" ? 1 : -1))); $("#rs").textContent = vel;
+        if (rolagem) { clearInterval(rolagem); rolagem = setInterval(() => window.scrollBy(0, 1), 140 - vel * 12); }
+      }
+      if (a === "edit") editarCopia(f, texto);
+    };
+  } else if (f.kind === "imagem") {
+    ferr.innerHTML = botoesComuns;
+    corpo.innerHTML = `<img class="imagem-tab" src="${ficheiroUrl}" alt="${esc(f.title)}">`;
+  } else if (f.kind === "pdf") {
+    ferr.innerHTML = botoesComuns;
+    const movel = /Android|iPhone|iPad/i.test(navigator.userAgent);
+    corpo.innerHTML = movel
+      ? `<div class="cartao"><p>No Android o PDF abre no leitor de PDF do telemóvel.</p><a class="btn" href="${ficheiroUrl}" target="_blank" rel="noopener">📄 Abrir PDF</a></div>`
+      : `<iframe class="pdf" src="${ficheiroUrl}"></iframe>`;
+  } else if (f.kind === "guitarpro" || f.kind === "musicxml") {
+    ferr.innerHTML = `
+      <select id="pista" style="width:auto"></select>
+      <select id="perfil" style="width:auto"><option value="Tab">Só tablatura</option><option value="ScoreTab">Pauta + tablatura</option><option value="Score">Só pauta</option></select>
+      <span class="grupo"><button id="play" disabled>▶︎ Ouvir</button><button id="stop">■</button></span>${botoesComuns}`;
+    corpo.innerHTML = `<p class="muted peq" id="at-msg">A desenhar a partitura…</p><div id="at-wrap"><div id="at"></div></div>`;
+    await carregarAlphaTab();
+    const buf = await (await fetch(ficheiroUrl)).arrayBuffer();
+    const el = $("#at");
+    atApi = new alphaTab.AlphaTabApi(el, {
+      core: { fontDirectory: "/vendor/alphatab/font/", useWorkers: false },
+      display: { staveProfile: "Tab", scale: window.innerWidth < 600 ? 0.8 : 1.0 },
+      player: {
+        playerMode: 2, soundFont: "/vendor/alphatab/soundfont/sonivox.sf2", scrollOffsetY: -80,
+        outputMode: window.isSecureContext ? 0 : 1,
+      },
+    });
+    atApi.scoreLoaded.on(score => {
+      const sel = $("#pista");
+      sel.innerHTML = score.tracks.map((t, i) => `<option value="${i}">${esc(t.name || "Pista " + (i + 1))}</option>`).join("");
+      sel.onchange = () => atApi.renderTracks([score.tracks[+sel.value]]);
+      if (score.title && !f.title) $("h1").textContent = score.title;
+    });
+    atApi.renderFinished.on(() => { const m = $("#at-msg"); if (m) { m.remove(); window.scrollTo(0, 0); } });
+    atApi.error.on(e => { const m = $("#at-msg"); if (m) m.innerHTML = `Não foi possível desenhar este ficheiro (${esc(e?.message || e)}). Usa «Abrir original».`; });
+    atApi.playerReady.on(() => { $("#play").disabled = false; });
+    atApi.playerStateChanged.on(e => { $("#play").textContent = e.state === 1 ? "⏸ Pausa" : "▶︎ Ouvir"; });
+    $("#play").onclick = () => atApi.playPause();
+    $("#stop").onclick = () => atApi.stop();
+    $("#perfil").onchange = (e) => { atApi.settings.display.staveProfile = alphaTab.StaveProfile[e.target.value]; atApi.updateSettings(); atApi.render(); };
+    atApi.load(buf);
+  } else {
+    ferr.innerHTML = botoesComuns;
+    corpo.innerHTML = `<div class="vazio">Formato sem pré-visualização. Usa «Abrir original».</div>`;
+  }
+  const addl = $("#addl"); if (addl) addl.onclick = () => dialogoLista([f]);
+};
+
+let alphaTabPromise = null;
+function carregarAlphaTab() {
+  if (window.alphaTab) return Promise.resolve();
+  return alphaTabPromise ??= new Promise((ok, falha) => {
+    const s = document.createElement("script"); s.src = "/vendor/alphatab/alphaTab.min.js"; s.onload = ok; s.onerror = falha;
+    document.head.append(s);
+  });
+}
+
+function editarCopia(f, texto) {
+  pararExtras();
+  const base = (f.artist ? `${f.artist} - ${f.title}` : f.title).replace(/[\\/:*?"<>|]/g, "_");
+  const ext = f.ext || ".txt";
+  app.innerHTML = `
+    <h1>Editar cópia</h1>
+    <p class="muted peq">O original no arquivo <b>não é alterado</b>. Ao guardar, é criada uma <b>cópia nova</b> na pasta «Recebidos do telemóvel» do PC.</p>
+    <p><input type="text" id="nome" value="${esc(base)} (editado)${esc(ext)}"></p>
+    <textarea class="editor" id="txt">${esc(texto)}</textarea>
+    <div class="linha" style="margin-top:.6em"><button id="gravar">Guardar como cópia nova</button><button class="sec" id="cancelar">Cancelar</button><span id="msg"></span></div>`;
+  $("#cancelar").onclick = () => history.back();
+  $("#gravar").onclick = async () => {
+    const nome = $("#nome").value.trim(), conteudo = $("#txt").value;
+    try {
+      const r = await enviarFicheiro(nome, new Blob([conteudo], { type: "text/plain" }));
+      $("#msg").innerHTML = `<span class="ok-txt">Guardado no PC como <code>recebidos/${esc(r.guardado_como)}</code></span>`;
+    } catch (e) {
+      if (!e.offline) { $("#msg").innerHTML = `<span class="erro-txt">${esc(e.message)}</span>`; return; }
+      const fila = store.get("pendentes", []); fila.push({ nome, texto: conteudo }); store.set("pendentes", fila);
+      $("#msg").innerHTML = `<span class="ok-txt">Sem ligação: fica guardado no telemóvel e segue para o PC quando houver ligação.</span>`;
+    }
+  };
+}
+
+vistas.enviar = async () => {
+  const pend = store.get("pendentes", []);
+  app.innerHTML = `<h1>Enviar para o PC</h1>
+    <div class="cartao">
+      <p>Ficheiros enviados daqui ficam no PC como <b>cópias novas</b>, na pasta <code>dados/recebidos/&lt;data&gt;/</code> da app — <b>nunca</b> dentro do arquivo e nunca por cima de outro ficheiro (se o nome já existir, fica «nome (2)»).</p>
+      <p class="muted peq">Depois de veres que estão bem, podes copiá-los tu mesmo para o arquivo no Explorador do Windows.</p>
+      <input type="file" id="fx" multiple accept=".txt,.tab,.crd,.cho,.chopro,.chordpro,.pro,.pdf,.gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,image/*">
+      <div class="linha" style="margin-top:.7em"><button id="go">Enviar</button></div>
+      <ul id="estado" class="peq"></ul>
+    </div>
+    ${pend.length ? `<div class="cartao"><h2>À espera de ligação</h2><p>${pend.length} cópia(s) editada(s) no telemóvel. <button class="sec peq" id="pend">Enviar agora</button></p></div>` : ""}`;
+  $("#go").onclick = async () => {
+    const fx = $("#fx").files, est = $("#estado");
+    if (!fx.length) return;
+    est.innerHTML = "";
+    for (const file of fx) {
+      const li = h(`<li>${esc(file.name)} … </li>`).firstChild; est.append(li);
+      try { const r = await enviarFicheiro(file.name, file); li.innerHTML += `<span class="ok-txt">guardado como recebidos/${esc(r.guardado_como)}</span>`; }
+      catch (e) { li.innerHTML += `<span class="erro-txt">${e.offline ? "sem ligação ao PC" : esc(e.message)}</span>`; }
+    }
+  };
+  const p = $("#pend"); if (p) p.onclick = async () => { await enviarPendentes(); route(); };
+};
+
+vistas.definicoes = async () => {
+  const st = await api("/api/estado");
+  const cont = {};
+  for (const c of st.contagens) cont[c.source] = (cont[c.source] || 0) + c.n;
+  const porTipo = st.contagens.filter(c => c.source === "arquivo").map(c => `${TIPOS[c.kind] || c.kind}: ${c.n}`).join(" · ");
+  const ix = st.indexacao;
+  app.innerHTML = `<h1>Definições</h1>
+    <div class="cartao"><h2>Arquivo (só leitura)</h2>
+      <p class="caminho">${esc(st.arquivo || "— ainda não escolhido —")} ${st.arquivo ? (st.arquivo_ligado ? `<span class="ok-txt">● ligado</span>` : `<span class="erro-txt">● não encontrado (disco desligado?)</span>`) : ""}</p>
+      <p>${cont.arquivo || 0} ficheiros indexados${porTipo ? ` <span class="muted peq">(${porTipo})</span>` : ""}. Recebidos do telemóvel: ${cont.recebidos || 0}.</p>
+      <p class="muted peq">${ix.a_indexar ? `A indexar… (${ix.processados} ficheiros vistos)` : esc(ix.mensagem || "")}</p>
+      <div class="linha"><button class="sec" id="reind">⟳ Reindexar agora</button></div>
+      ${st.local ? `<hr style="border:0;border-top:1px solid var(--line);margin:1em 0">
+        <form class="linha" id="cfg"><input type="text" name="arquivo" placeholder="Ex.: E:\\Tablaturas" value="${esc(st.arquivo)}"><button>Usar esta pasta</button></form>
+        <p class="muted peq">Escreve o caminho da pasta do arquivo no disco externo. A app só lê dessa pasta.</p>` : `<p class="muted peq">A pasta do arquivo só pode ser mudada no próprio PC.</p>`}
+    </div>
+    <div class="cartao"><h2>Abrir no telemóvel</h2>
+      <p>Com o telemóvel na mesma rede Wi-Fi, abre no Chrome: <b class="caminho">${esc(st.endereco)}</b></p>
+      <p class="muted peq">Depois, no menu ⋮ do Chrome, escolhe «Adicionar ao ecrã principal».</p></div>
+    <div class="cartao"><h2>Aspeto</h2>
+      <label><input type="checkbox" id="escuro" ${prefs.escuro ? "checked" : ""}> Modo escuro (bom para palco)</label></div>
+    <p class="muted peq">Versão ${esc(st.versao)} · Modo offline ${podeOffline ? "disponível" : "indisponível neste endereço"}.</p>`;
+  $("#reind").onclick = async () => { await post("/api/reindexar"); setTimeout(route, 800); };
+  $("#escuro").onchange = (e) => { prefs.escuro = e.target.checked; guardarPrefs(); };
+  const cfg = $("#cfg");
+  if (cfg) cfg.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await post("/api/config", { arquivo: cfg.arquivo.value }); setTimeout(route, 1000); }
+    catch (err) { alert(err.message); }
+  };
+  if (ix.a_indexar) setTimeout(() => { if (location.hash.startsWith("#/definicoes")) route(); }, 1500);
+};
+
+// ------------------------------------------------------------------ router
+async function route() {
+  pararExtras();
+  const hash = location.hash.slice(1) || "/";
+  const [caminho, query] = hash.split("?");
+  const params = new URLSearchParams(query || "");
+  const partes = caminho.split("/").filter(Boolean);
+  const nome = partes[0] || "pesquisa";
+  const vista = vistas[nome] || vistas.pesquisa;
+  document.querySelectorAll("#topo nav a").forEach(a => a.classList.toggle("ativo", a.dataset.nav === (nome === "lista" ? "listas" : nome)));
+  try {
+    await vista(params, partes[1]);
+    if (!["ver"].includes(nome)) window.scrollTo(0, 0);
+  } catch (e) {
+    if (e.offline && nome !== "listas") return vistas.listas(params);
+    app.innerHTML = `<div class="vazio erro-txt">${esc(e.message)}</div>`;
+  }
+}
+window.addEventListener("hashchange", route);
+window.addEventListener("online", () => { api("/api/estado").then(enviarPendentes).catch(() => { }); });
+route();
+enviarPendentes();
+
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("/sw.js").catch(() => { });
+}
