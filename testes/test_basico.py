@@ -232,5 +232,28 @@ class TestOrganizar(unittest.TestCase):
         self.assertEqual(conteudos(self.arquivo), self.antes)
 
 
+    def test_dados_e_arvore(self):
+        k = self.chave("greensleeves")
+        antes = conteudos(self.arquivo)
+        self.db.set_meta(k, {"genre": "Folk", "album": "Antigas", "artist": "Anónimo"})
+        self.db.reindex_one("arquivo", self.arquivo, "Tradicional/Greensleeves.cho")
+        f = self.db.get(k)
+        self.assertEqual((f["genre"], f["album"], f["artist"]), ("Folk", "Antigas", "Anónimo"))
+        self.assertEqual(self.db.search("folk")[0]["key"], k)                   # género pesquisável
+        t = self.db.tree("genero")
+        folk = next(c for c in t["filhos"] if c["nome"] == "Folk")
+        self.assertEqual(folk["filhos"][0]["nome"], "Anónimo")
+        self.assertEqual(t["n"], len(self.db.search("")))
+        for v in ("artista", "album", "alfabetica", "pastas", "virtuais"):
+            self.db.tree(v)
+        # correções seguem o ficheiro quando muda de nome, e voltar ao automático
+        r = self.org.rename("Tradicional/Greensleeves.cho", "Green")
+        self.assertEqual(self.db.get(r["chave"])["genre"], "Folk")
+        self.db.set_meta(r["chave"], {"artist": ""})
+        self.db.reindex_one("arquivo", self.arquivo, r["caminho"])
+        self.assertEqual(self.db.get(r["chave"])["artist"], "Tradicional")       # da etiqueta {artist:}
+        self.assertEqual(conteudos(self.arquivo), antes)                        # conteúdo nunca muda
+
+
 if __name__ == "__main__":
     unittest.main()

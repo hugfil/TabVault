@@ -38,7 +38,7 @@ APP_DIR = Path(__file__).resolve().parent
 BASE_DIR = APP_DIR.parent
 STATIC_DIR = APP_DIR / "static"
 CONFIG_FILE = BASE_DIR / "config.ini"
-VERSION = "0.2"
+VERSION = "0.3"
 
 MAX_UPLOAD = 200 * 1024 * 1024
 
@@ -357,6 +357,7 @@ class Handler(BaseHTTPRequestHandler):
         if not rec:
             return self.error_json(404, "não encontrado")
         rec["tags"] = STATE.db.tags_for(key)
+        rec["editado"] = STATE.db.meta_overrides(key)
         rec["pastas_virtuais"] = STATE.db.vfolders_for(key)
         self.send_json(rec)
 
@@ -461,6 +462,35 @@ class Handler(BaseHTTPRequestHandler):
             while chunk := tmp.read(256 * 1024):
                 self.wfile.write(chunk)
 
+    # árvore e dados da música
+    def api_tree(self, qs):
+        vista = qs.get("vista", "artista")
+        if vista not in ("artista", "genero", "album", "alfabetica", "pastas", "virtuais"):
+            return self.error_json(400, "vista inválida")
+        self.send_json(STATE.db.tree(vista))
+
+    def api_genres(self, qs):
+        self.send_json(STATE.db.genres())
+
+    def api_meta(self, qs):
+        """Corrige/acrescenta artista, título, álbum ou género. Fica só na app; o ficheiro não é tocado."""
+        b = self.read_json()
+        keys = [str(k) for k in b.get("chaves") or []]
+        valores = b.get("valores") or {}
+        n = 0
+        for k in keys:
+            rec = STATE.db.get(k)
+            if not rec:
+                continue
+            STATE.db.set_meta(k, valores)
+            root = STATE.roots().get(rec["source"])
+            try:
+                STATE.db.reindex_one(rec["source"], root, rec["relpath"])
+            except (OSError, TypeError):   # disco desligado: atualiza só o índice
+                STATE.db.apply_overrides_row(k)
+            n += 1
+        self.send_json({"ok": True, "alterados": n})
+
     # tags
     def api_tags(self, qs):
         self.send_json(STATE.db.all_tags())
@@ -553,6 +583,9 @@ ROUTES = [
     ("POST", r"/api/listas/(\d+)/itens", Handler.api_list_add),
     ("DELETE", r"/api/listas/(\d+)/itens/([0-9a-f]{16})", Handler.api_list_remove),
     ("GET", r"/api/listas/(\d+)/zip", Handler.api_list_zip),
+    ("GET", r"/api/arvore", Handler.api_tree),
+    ("GET", r"/api/generos", Handler.api_genres),
+    ("POST", r"/api/dados-musica", Handler.api_meta),
     ("GET", r"/api/tags", Handler.api_tags),
     ("GET", r"/api/tags/ficheiros", Handler.api_tag_files),
     ("POST", r"/api/tags", Handler.api_tag_add),

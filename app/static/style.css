@@ -128,3 +128,14 @@ dialog .dlg-opcoes button { justify-content: flex-start; text-align: left; white
 .hist .desfeita { opacity: .55; text-decoration: line-through; }
 [hidden] { display: none !important; }
 a.chip { text-decoration: none; }
+
+.arvore details { margin-left: .2em; }
+.arvore summary { cursor: pointer; padding: .4em .3em; border-radius: 6px; list-style-position: inside; }
+.arvore summary:hover { background: var(--card); }
+.arvore .pasta-nome { font-weight: 600; }
+.arvore .ramo { margin-left: .75em; padding-left: .6em; border-left: 1px solid var(--line); }
+.arvore ul.folhas { list-style: none; margin: .1em 0 .4em; padding: 0; }
+.arvore ul.folhas li { display: flex; gap: .5em; align-items: center; padding: .3em .2em; }
+.arvore ul.folhas a { text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); gap: .5em; margin-top: .3em; }
+.campo { display: flex; flex-direction: column; gap: .15em; }

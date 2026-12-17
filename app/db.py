@@ -6,6 +6,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 from metadata import ALL_EXT, extract
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS files (
     artist TEXT NOT NULL,
     title TEXT NOT NULL,
     album TEXT NOT NULL,
+    genre TEXT NOT NULL DEFAULT '',
     size INTEGER NOT NULL,
     mtime REAL NOT NULL,
     seen INTEGER NOT NULL DEFAULT 0
@@ -43,6 +45,12 @@ CREATE TABLE IF NOT EXISTS list_items (
     pos INTEGER NOT NULL,
     label TEXT NOT NULL,            -- 'Artista - Título' (para mostrar se o ficheiro desaparecer)
     PRIMARY KEY (list_id, key)
+);
+-- dados da música corrigidos/acrescentados na app (NUNCA escritos nos ficheiros).
+-- NULL = usar o valor automático (etiquetas do ficheiro ou nome/pasta)
+CREATE TABLE IF NOT EXISTS meta_edit (
+    key TEXT PRIMARY KEY,
+    artist TEXT, title TEXT, album TEXT, genre TEXT
 );
 -- organização virtual (só existe na app; o disco não é tocado)
 CREATE TABLE IF NOT EXISTS tags (
@@ -74,10 +82,12 @@ CREATE TABLE IF NOT EXISTS ops (
 );
 """
 
-REF_TABLES = (("list_items", "list_id"), ("vfolder_items", "folder_id"), ("tags", "tag"))
+REF_TABLES = (("list_items", "list_id"), ("vfolder_items", "folder_id"), ("tags", "tag"), ("meta_edit", "key"))
+META_FIELDS = ("artist", "title", "album", "genre")
 
 
-FILE_COLS = "f.key, f.source, f.relpath, f.folder, f.filename, f.ext, f.kind, f.artist, f.title, f.album, f.size"
+FILE_COLS = ("f.key, f.source, f.relpath, f.folder, f.filename, f.ext, f.kind, f.artist, f.title, f.album,"
+             " f.genre, f.size")
 
 
 def file_key(source: str, relpath: str) -> str:
@@ -105,6 +115,11 @@ class DB:
         if cols and "tags" not in cols:
             self.conn.execute("DROP TABLE files_fts")
             self.conn.execute("DELETE FROM files")
+            self.conn.commit()
+        # v0.2 -> v0.3: coluna 'genre'
+        cols = [r[1] for r in self.conn.execute("PRAGMA table_info(files)").fetchall()]
+        if cols and "genre" not in cols:
+            self.conn.execute("ALTER TABLE files ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
             self.conn.commit()
 
     def q(self, sql, args=()):
@@ -151,7 +166,7 @@ class DB:
                 if not self._index_file(source, rel, p, st, stamp):
                     continue
                 if not old:
-                    fresh.append((key, st.st_size, st.st_mtime, ext))
+                    fresh.append((key, st.st_size, st.st_mtime, ext, rel))
                 if (novos + atualizados) % 200 == 0:
                     with self.lock:
                         self.conn.commit()
@@ -173,6 +188,8 @@ class DB:
             cands = [f for f in fresh if f[1] == r["size"] and f[3] == r["ext"] and abs(f[2] - r["mtime"]) < 2]
             if len(cands) == 1:
                 self.remap_key(r["key"], cands[0][0])
+                if self.meta_overrides(cands[0][0]):
+                    self.reindex_one(source, root, cands[0][4])
         with self.lock:
             for k in gone:
                 self.conn.execute("DELETE FROM files WHERE key=?", (k,))
@@ -185,6 +202,10 @@ class DB:
         if meta is None:
             return False
         key = file_key(source, rel)
+        meta.setdefault("genre", "")
+        meta["auto"] = {k: meta.get(k, "") for k in META_FIELDS}
+        for k, v in self.meta_overrides(key).items():      # correções feitas na app
+            meta[k] = v
         fn = p.name
         folder = Path(rel).parent.as_posix()
         folder = "" if folder == "." else folder
@@ -192,15 +213,105 @@ class DB:
             self.conn.execute("DELETE FROM files_fts WHERE key=?", (key,))
             self.conn.execute(
                 "INSERT OR REPLACE INTO files(key, source, relpath, folder, filename, ext, kind, artist,"
-                " title, album, size, mtime, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " title, album, genre, size, mtime, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (key, source, rel, folder, fn, p.suffix.lower(), meta["kind"], meta["artist"], meta["title"],
-                 meta["album"], st.st_size, st.st_mtime, stamp))
+                 meta["album"], meta["genre"], st.st_size, st.st_mtime, stamp))
             self.conn.execute(
                 "INSERT INTO files_fts(key, title, artist, album, filename, folder, content, tags)"
                 " VALUES (?,?,?,?,?,?,?,?)",
                 (key, meta["title"], meta["artist"], meta["album"], Path(fn).stem,
                  folder.replace("/", " "), meta["content"], self._tags_text(key)))
         return True
+
+    def reindex_one(self, source, root: Path, rel: str):
+        p = root / rel
+        self._index_file(source, rel, p, p.stat(), int(time.time() * 1000))
+        with self.lock:
+            self.conn.commit()
+
+    # ------------------------------------------------------------ dados da música (só na app)
+
+    def meta_overrides(self, key):
+        r = self.q("SELECT artist, title, album, genre FROM meta_edit WHERE key=?", (key,))
+        return {k: v for k, v in (r[0].items() if r else []) if v is not None}
+
+    def set_meta(self, key, values: dict):
+        """values: campo -> texto; texto vazio em artista/título = voltar ao automático."""
+        cur = {k: None for k in META_FIELDS}
+        cur.update(self.meta_overrides(key))
+        for k, v in values.items():
+            if k not in META_FIELDS:
+                continue
+            v = re.sub(r"\s+", " ", str(v or "")).strip()[:120]
+            cur[k] = v if (v or k in ("album", "genre")) else None
+        self.x("INSERT OR REPLACE INTO meta_edit(key, artist, title, album, genre) VALUES (?,?,?,?,?)",
+               (key, cur["artist"], cur["title"], cur["album"], cur["genre"]))
+
+    def apply_overrides_row(self, key):
+        o = self.meta_overrides(key)
+        if o:
+            sets = ", ".join(f"{k}=?" for k in o)
+            self.x(f"UPDATE files SET {sets} WHERE key=?", (*o.values(), key))
+            fts = {k: v for k, v in o.items() if k != "genre"}
+            if fts:
+                self.x(f"UPDATE files_fts SET {', '.join(f'{k}=?' for k in fts)} WHERE key=?", (*fts.values(), key))
+        self._refresh_fts_tags(key)
+
+    def genres(self):
+        return [r["genre"] for r in self.q("SELECT DISTINCT genre FROM files WHERE genre<>''"
+                                           " ORDER BY genre COLLATE NOCASE")]
+
+    # ------------------------------------------------------------ árvore
+
+    def tree(self, vista: str):
+        files = self.q(f"SELECT {FILE_COLS} FROM files f WHERE f.source='arquivo'")
+        files.sort(key=lambda f: (f["artist"].lower(), f["title"].lower()))
+        SEM = {"artista": "(sem artista)", "genero": "(sem género)", "album": "(sem álbum)"}
+
+        def node(nome):
+            return {"nome": nome, "filhos": {}, "ficheiros": []}
+
+        root = node("")
+        if vista == "virtuais":
+            by_id = {}
+            for v in self.vf_all():
+                by_id[v["id"]] = {"nome": v["name"], "id": v["id"], "pai": v["parent_id"], "filhos": {}, "ficheiros": []}
+            fmap = {f["key"]: f for f in files}
+            for it in self.q("SELECT folder_id, key FROM vfolder_items"):
+                if it["key"] in fmap and it["folder_id"] in by_id:
+                    by_id[it["folder_id"]]["ficheiros"].append(fmap[it["key"]])
+            for v in by_id.values():
+                parent = by_id.get(v["pai"], root)
+                parent["filhos"][f"{v['nome']}\0{v['id']}"] = v
+        else:
+            for f in files:
+                if vista == "pastas":
+                    path = f["folder"].split("/") if f["folder"] else []
+                elif vista == "genero":
+                    path = [f["genre"] or SEM["genero"], f["artist"] or SEM["artista"]]
+                elif vista == "album":
+                    path = [f["artist"] or SEM["artista"], f["album"] or SEM["album"]]
+                elif vista == "alfabetica":
+                    t = unicodedata.normalize("NFKD", f["title"] or "?")[:1].upper()
+                    path = [t if t.isalpha() else "#"]
+                else:  # artista
+                    path = [f["artist"] or SEM["artista"]]
+                n = root
+                for part in path:
+                    n = n["filhos"].setdefault(part, node(part))
+                n["ficheiros"].append(f)
+            if vista == "alfabetica":
+                for n in root["filhos"].values():
+                    n["ficheiros"].sort(key=lambda f: f["title"].lower())
+
+        def finish(n):
+            kids = [finish(c) for c in n["filhos"].values()]
+            kids.sort(key=lambda c: (c["nome"].startswith("("), c["nome"].lower()))
+            n["filhos"] = kids
+            n["n"] = len(n["ficheiros"]) + sum(c["n"] for c in kids)
+            n.pop("pai", None)
+            return n
+        return finish(root)
 
     # ------------------------------------------------------------ referências (listas, tags, pastas virtuais)
 
@@ -232,12 +343,12 @@ class DB:
             with self.lock:
                 self.conn.execute("DELETE FROM files WHERE key=?", (old_key,))
                 self.conn.execute("DELETE FROM files_fts WHERE key=?", (old_key,))
+            self.remap_key(old_key, file_key(source, rel))   # antes de indexar: as correções seguem o ficheiro
             p = root / rel
             try:
                 self._index_file(source, rel, p, p.stat(), stamp)
             except OSError:
                 pass
-            self.remap_key(old_key, file_key(source, rel))
         with self.lock:
             self.conn.commit()
         return len(pairs)
@@ -245,7 +356,10 @@ class DB:
     # ------------------------------------------------------------ tags
 
     def _tags_text(self, key):
-        return " ".join(r["tag"] for r in self.q("SELECT tag FROM tags WHERE key=? ORDER BY tag", (key,)))
+        # o género editado na app também fica pesquisável (vai junto com as tags)
+        words = [r["tag"] for r in self.q("SELECT tag FROM tags WHERE key=? ORDER BY tag", (key,))]
+        words.append(self.meta_overrides(key).get("genre", ""))
+        return " ".join(w for w in words if w)
 
     def _refresh_fts_tags(self, key):
         self.x("UPDATE files_fts SET tags=? WHERE key=?", (self._tags_text(key), key))

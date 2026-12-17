@@ -229,7 +229,7 @@ async function dialogoLista(itens) {
 }
 
 function itemFicheiro(f, extra = "") {
-  const sub = [f.artist, f.album, f.source === "recebidos" ? "📱 cópia recebida" : "", f.relpath].filter(Boolean).join(" · ");
+  const sub = [f.artist, f.album, f.genre, f.source === "recebidos" ? "📱 cópia recebida" : "", f.relpath].filter(Boolean).join(" · ");
   const li = h(`<li>
     <span class="tipo ${esc(f.kind)}">${esc(f.ext.replace(".", ""))}</span>
     <a class="principal" href="#/ver/${f.key}${extra}">
@@ -337,7 +337,7 @@ async function moverNoDisco(caminhos, destino) {
 }
 function chips(fonte) {
   const c = (id, rot, href) => `<a class="chip ${fonte === id ? "ativo" : ""}" href="${href}">${rot}</a>`;
-  return `<div class="chips">${c("arquivo", "Arquivo", "#/pastas")}${c("virtuais", "Pastas virtuais", "#/virtuais")}${c("tags", "Tags", "#/tags")}${c("recebidos", "Recebidos do telemóvel", "#/pastas?fonte=recebidos")}${c("historico", "Histórico", "#/historico")}</div>`;
+  return `<div class="chips">${c("arvore", "🌳 Árvore", "#/arvore")}${c("arquivo", "Arquivo", "#/pastas")}${c("virtuais", "Pastas virtuais", "#/virtuais")}${c("tags", "Tags", "#/tags")}${c("recebidos", "Recebidos do telemóvel", "#/pastas?fonte=recebidos")}${c("historico", "Histórico", "#/historico")}</div>`;
 }
 const aviso2 = (m) => { aviso(m, true); setTimeout(() => aviso(""), 2500); };
 
@@ -378,7 +378,7 @@ vistas.pastas = async (params) => {
   if (selecionar) {
     const barra = h(`<div class="selecao"><span id="nsel">0 selecionados</span><span class="espaco"></span>
       ${podeDisco ? `<button id="s-mv">Mover no disco…</button>` : ""}
-      <button id="s-vf">＋ Pasta virtual</button><button id="s-tag">＋ Tag</button><button id="s-lista">＋ Lista</button></div>`);
+      <button id="s-vf">＋ Pasta virtual</button><button id="s-tag">＋ Tag</button><button id="s-gen">Género…</button><button id="s-lista">＋ Lista</button></div>`);
     c.append(barra);
     const marcados = () => [...app.querySelectorAll("input[type=checkbox]:checked")];
     const chaves = () => marcados().filter(x => x.dataset.key).map(x => ({ key: x.dataset.key }));
@@ -406,6 +406,13 @@ vistas.pastas = async (params) => {
       if (!tag) return;
       await post("/api/tags", { chaves: ks.map(k => k.key), tag }); aviso2(`Tag «${tag}» adicionada.`);
     };
+    $("#s-gen").onclick = async () => {
+      const ks = chaves(); if (!precisa(ks)) return;
+      const gen = await api("/api/generos");
+      const g = await escolher({ titulo: `Género para ${ks.length} ficheiro(s)`, texto: "Fica só na app; os ficheiros não são alterados.", opcoes: gen.map(x => ({ valor: x, rotulo: x })), placeholderCriar: "Novo género…", criar: async (n) => n });
+      if (!g) return;
+      await post("/api/dados-musica", { chaves: ks.map(k => k.key), valores: { genre: g } }); aviso2(`Género «${g}» aplicado.`);
+    };
     $("#s-lista").onclick = () => { const ks = chaves(); if (precisa(ks)) dialogoLista(ks.map(k => r.ficheiros.find(f => f.key === k.key))); };
   } else if (r.ficheiros.length > 1) {
     const b = h(`<p><button class="sec">＋ Adicionar os ${r.ficheiros.length} ficheiros desta pasta a uma lista</button></p>`);
@@ -431,6 +438,76 @@ vistas.pastas = async (params) => {
     if (res.feitos.length) location.hash = urlPasta(res.feitos[0].para);
   };
 };
+
+// ------------------------------------------------------------------ árvore (vistas: artista, género, álbum, …)
+const VISTAS = { artista: "Artista", genero: "Género", album: "Artista › Álbum", alfabetica: "A–Z", pastas: "Pastas do disco", virtuais: "Pastas virtuais" };
+const semAcentos = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function filtrarArvore(n, q) {
+  if (!q) return n;
+  const ok = (f) => semAcentos([f.title, f.artist, f.album, f.genre, f.filename].join(" ")).includes(q);
+  const filhos = n.filhos.map(c => semAcentos(c.nome).includes(q) ? c : filtrarArvore(c, q)).filter(c => c && c.n);
+  const ficheiros = n.ficheiros.filter(ok);
+  const total = ficheiros.length + filhos.reduce((a, c) => a + c.n, 0);
+  return { ...n, filhos, ficheiros, n: total };
+}
+
+vistas.arvore = async (params) => {
+  const vista = params.get("vista") || store.get("vista", "artista");
+  store.set("vista", vista);
+  const arv = await api(`/api/arvore?vista=${vista}`);
+  app.innerHTML = `${chips("arvore")}
+    <div class="linha" style="margin-bottom:.6em">
+      <select id="vista" style="width:auto">${Object.entries(VISTAS).map(([k, v]) => `<option value="${k}" ${k === vista ? "selected" : ""}>Ver por: ${v}</option>`).join("")}</select>
+      <input type="search" id="filtro" placeholder="Filtrar…" style="flex:1;min-width:8em" autocomplete="off">
+    </div>
+    <div class="barra-acoes"><button class="sec peq" id="abrir">⊞ Expandir tudo</button><button class="sec peq" id="fechar">⊟ Colapsar tudo</button>
+      <span class="muted peq" id="total"></span></div>
+    <div id="arvore" class="arvore"></div>`;
+  $("#vista").onchange = (e) => { location.hash = `#/arvore?vista=${e.target.value}`; };
+  const box = $("#arvore");
+
+  const rotuloFicheiro = (f) => {
+    if (vista === "alfabetica" || vista === "virtuais" || vista === "pastas") return [f.title, f.artist];
+    return [f.title, vista === "genero" || vista === "artista" ? f.album : ""];
+  };
+  function ramo(n, abrirTudo) {
+    const d = h(`<details><summary><span class="pasta-nome">${esc(n.nome)}</span> <span class="muted peq">${n.n}</span></summary><div class="ramo"></div></details>`).firstChild;
+    let feito = false;
+    const encher = () => {
+      if (feito) return; feito = true;
+      const r = d.querySelector(".ramo");
+      n.filhos.forEach(c => r.append(ramo(c, abrirTudo)));
+      if (n.ficheiros.length) {
+        const ul = h(`<ul class="folhas"></ul>`).firstChild;
+        for (const f of n.ficheiros) {
+          const [a, b] = rotuloFicheiro(f);
+          ul.append(h(`<li><span class="tipo ${esc(f.kind)}">${esc(f.ext.replace(".", ""))}</span>
+            <a href="#/ver/${f.key}">${esc(a)}${b ? ` <span class="muted">· ${esc(b)}</span>` : ""}</a></li>`));
+        }
+        r.append(ul);
+      }
+    };
+    d.addEventListener("toggle", () => { if (d.open) encher(); });
+    if (abrirTudo) { d.open = true; encher(); }
+    return d;
+  }
+  function desenhar(abrirTudo = false) {
+    const q = semAcentos($("#filtro").value.trim());
+    const n = filtrarArvore(arv, q);
+    box.innerHTML = "";
+    $("#total").textContent = `${n.n} ficheiro(s)`;
+    if (!n.n) { box.innerHTML = `<div class="vazio">${q ? "Nada encontrado." : vista === "virtuais" ? "Ainda não há pastas virtuais." : "Sem ficheiros."}</div>`; return; }
+    const abrir = abrirTudo || (q && n.n <= 300);   // ao filtrar, abre os resultados
+    n.filhos.forEach(c => box.append(ramo(c, abrir)));
+    if (n.ficheiros.length) box.append(ramo({ nome: vista === "pastas" ? "(pasta principal)" : "(outros)", filhos: [], ficheiros: n.ficheiros, n: n.ficheiros.length }, abrir));
+  }
+  let t; $("#filtro").oninput = () => { clearTimeout(t); t = setTimeout(() => desenhar(), 200); };
+  $("#abrir").onclick = () => { if (arv.n > 3000 && !confirm(`Expandir ${arv.n} ficheiros pode ficar lento. Continuar?`)) return; desenhar(true); };
+  $("#fechar").onclick = () => box.querySelectorAll("details").forEach(d => { d.open = false; });
+  desenhar();
+};
+
 
 vistas.virtuais = async (params, id) => {
   id = +id || 0;
@@ -515,7 +592,16 @@ vistas.historico = async () => {
 async function painelOrganizar(f, el) {
   const st = await estado();
   const [tags, todasTags] = [f.tags || [], await api("/api/tags").catch(() => [])];
+  const generos = await api("/api/generos").catch(() => []);
+  const ed = f.editado || {};
+  const campo = (k, rot) => `<label class="campo"><span class="peq muted">${rot}${k in ed ? " ✎" : ""}</span>
+    <input type="text" name="${k}" value="${esc(f[k] || "")}" ${k === "genre" ? `list="o-gen" placeholder="ex.: Rock, Fado, Blues"` : ""}></label>`;
   el.innerHTML = `<div class="cartao"><h2>Organizar</h2>
+    <form id="o-dados"><div class="peq muted">Dados da música <span title="Ficam só na app. O ficheiro não é alterado.">(só na app, o ficheiro não muda)</span></div>
+      <div class="campos">${campo("artist", "Artista")}${campo("title", "Título")}${campo("album", "Álbum")}${campo("genre", "Género")}</div>
+      <datalist id="o-gen">${generos.map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+      <div class="linha" style="margin:.4em 0 .9em"><button class="sec peq">Guardar dados</button>
+        <span class="muted peq">Deixar artista ou título vazio volta ao valor automático. ✎ = editado na app.</span></div></form>
     <div class="peq muted">Tags</div>
     <div class="etiquetas" id="o-tags">${tags.map(t => `<span class="etiqueta">${esc(t)}<button data-t="${esc(t)}" title="Tirar">✕</button></span>`).join("")}
       <form id="o-tagf" class="linha" style="flex:1;min-width:12em"><input type="text" name="t" list="o-dl" placeholder="Nova tag (ex.: Drop D)"><button class="sec peq">＋</button></form>
@@ -527,6 +613,13 @@ async function painelOrganizar(f, el) {
       <div class="etiquetas"><button class="sec peq" id="o-ren">Mudar nome do ficheiro</button><button class="sec peq" id="o-mv">Mover para outra pasta…</button></div>` : ""}
   </div>`;
   const recarregar = () => route();
+  $("#o-dados").onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target), valores = {};
+    for (const k of ["artist", "title", "album", "genre"]) if ((fd.get(k) || "") !== (f[k] || "")) valores[k] = fd.get(k);
+    if (!Object.keys(valores).length) return;
+    await post("/api/dados-musica", { chaves: [f.key], valores }); aviso2("Dados guardados."); recarregar();
+  };
   el.querySelectorAll("[data-t]").forEach(b => b.onclick = async () => { await post("/api/tags/remover", { chave: f.key, tag: b.dataset.t }); recarregar(); });
   el.querySelectorAll("[data-vf]").forEach(b => b.onclick = async () => { await api(`/api/virtuais/${b.dataset.vf}/itens/${f.key}`, { method: "DELETE" }); recarregar(); });
   $("#o-tagf").onsubmit = async (e) => { e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; await post("/api/tags", { chaves: [f.key], tag: t }); recarregar(); };
@@ -852,7 +945,7 @@ async function route() {
   const partes = caminho.split("/").filter(Boolean);
   const nome = partes[0] || "pesquisa";
   const vista = vistas[nome] || vistas.pesquisa;
-  document.querySelectorAll("#topo nav a").forEach(a => a.classList.toggle("ativo", a.dataset.nav === ({ lista: "listas", virtuais: "pastas", tags: "pastas", historico: "pastas" }[nome] || nome)));
+  document.querySelectorAll("#topo nav a").forEach(a => a.classList.toggle("ativo", a.dataset.nav === ({ lista: "listas", virtuais: "pastas", tags: "pastas", historico: "pastas", arvore: "pastas" }[nome] || nome)));
   try {
     await vista(params, partes[1]);
     if (!["ver"].includes(nome)) window.scrollTo(0, 0);

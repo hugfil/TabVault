@@ -1,8 +1,13 @@
-# Tablaturas — protótipo (v0.2)
+# Tablaturas — protótipo (v0.3)
 
 Uma pequena app para organizar e pesquisar as tuas tablaturas. Corre no **PC Windows** (onde está ligado o disco externo com o arquivo) e usa-se no **browser do PC** ou no **Chrome do Android**, na rede Wi-Fi de casa.
 
 **A app nunca apaga nada no arquivo e nunca escreve por cima de um ficheiro.** O conteúdo dos ficheiros nunca é alterado. O arquivo só muda quando tu pedes para criar uma pasta, mover ou mudar um nome, e cada uma dessas alterações fica num histórico que se pode desfazer. O índice, as listas, as tags, as pastas virtuais e tudo o que vem do telemóvel ficam na pasta `dados` da própria app, fora do arquivo.
+
+### Novidades da v0.3
+
+- **Explorar em árvore:** pastas que abrem e fecham, com a vista à escolha: por artista, género, artista › álbum, ordem alfabética (A–Z), pastas do disco ou pastas virtuais. Tem um filtro rápido e botões para expandir e colapsar tudo. A app lembra-se da última vista que escolheste.
+- **Dados da música editáveis:** artista, título, álbum e **género** podem ser corrigidos ou acrescentados na app (cartão «Organizar» de cada música, ou «Género…» para vários ficheiros selecionados). Ficam só na app: **os ficheiros não são alterados**. O género também conta na pesquisa.
 
 ### Novidades da v0.2
 
@@ -10,7 +15,7 @@ Uma pequena app para organizar e pesquisar as tuas tablaturas. Corre no **PC Win
 - **Organizar o disco a sério:** criar pastas, mover e mudar nomes de ficheiros e pastas, com histórico e «desfazer».
 - Listas, tags e pastas virtuais acompanham os ficheiros quando eles mudam de sítio ou de nome.
 
-**Para atualizar a partir da v0.1:** descompacta a v0.2 numa pasta nova e copia para lá a pasta `dados` e o `config.ini` da v0.1. Assim manténs as listas e a pasta do arquivo. Da primeira vez, a app refaz o índice sozinha.
+**Para atualizar a partir de uma versão anterior:** descompacta a nova versão numa pasta nova e copia para lá a pasta `dados` e o `config.ini` da versão antiga. Assim manténs as listas, as tags, as pastas virtuais e a pasta do arquivo.
 
 ---
 
@@ -64,7 +69,7 @@ Se preferires não mexer nos flags do Chrome, cada lista tem **⬇ Descarregar Z
 | | |
 |---|---|
 | **Pesquisar** | Por música, artista, álbum, nome do ficheiro, pasta ou texto da letra (TXT, ChordPro, PDF). Não precisas de acentos: `joao` encontra “João”. Filtros por tipo. |
-| **Pastas** | Navegar no arquivo tal como está organizado no disco. |
+| **Explorar** | Árvore com vista por artista, género, álbum, A–Z ou pastas, e navegação no arquivo tal como está no disco. |
 | **Ver** | TXT e ChordPro com acordes a cor, **transposição** (♭/♯), tamanho da letra e **rolagem automática**. Guitar Pro (.gp3/.gp4/.gp5/.gpx/.gp) e MusicXML desenhados no ecrã, com escolha de pista, tab ou pauta, e **reprodução de som**. Imagens. PDF (no Android abre no leitor de PDF do telemóvel). |
 | **Listas** | Setlists ou listas de estudo. Muda a ordem, navega com anterior/seguinte, guarda no telemóvel e descarrega em ZIP. |
 | **Editar cópia** | Num TXT ou ChordPro podes editar e guardar como **cópia nova**. O original fica intacto. Funciona também sem ligação: a cópia segue para o PC quando o telemóvel voltar a estar ligado. |
@@ -72,17 +77,21 @@ Se preferires não mexer nos flags do Chrome, cada lista tem **⬇ Descarregar Z
 
 ## 6. Organizar
 
-Em **Pastas** há separadores: **Arquivo**, **Pastas virtuais**, **Tags**, **Recebidos do telemóvel** e **Histórico**. Ao abrires uma música, o cartão **Organizar** (no fim da página) junta tudo para esse ficheiro.
+Em **Explorar** há separadores: **🌳 Árvore**, **Arquivo**, **Pastas virtuais**, **Tags**, **Recebidos do telemóvel** e **Histórico**.
+
+### Árvore e dados da música
+
+Na **🌳 Árvore**, escolhe em «Ver por» como queres agrupar. O género e o álbum vêm das etiquetas do ficheiro quando existem (o Guitar Pro guarda o álbum, mas nenhum formato guarda o género). Quando não existem, podes acrescentá-los na app. Deixar o artista ou o título vazios faz voltar ao valor automático. Um ✎ ao lado do campo indica que foi editado na app. Ao abrires uma música, o cartão **Organizar** (no fim da página) junta tudo para esse ficheiro.
 
 ### Organização virtual (só na app)
 
 - **Pastas virtuais:** cria pastas dentro de pastas (ex.: Rock › Anos 80, Ensaios › Banda). O mesmo ficheiro pode estar em várias. Apagar uma pasta virtual não apaga nenhum ficheiro.
 - **Tags:** etiquetas livres como a afinação («Drop D»), a dificuldade ou «para aprender». Contam na pesquisa: escrever `drop` encontra as músicas com a tag «Drop D».
-- Para organizar vários ficheiros de uma vez, em **Pastas → Arquivo** carrega em **☐ Selecionar**, marca os ficheiros e escolhe **＋ Pasta virtual**, **＋ Tag** ou **＋ Lista**.
+- Para organizar vários ficheiros de uma vez, em **Explorar → Arquivo** carrega em **☐ Selecionar**, marca os ficheiros e escolhe **＋ Pasta virtual**, **＋ Tag** ou **＋ Lista**.
 
 ### Organizar o disco
 
-- **＋ Nova pasta no disco**, **Mudar nome desta pasta** e **Mover esta pasta…** em Pastas → Arquivo.
+- **＋ Nova pasta no disco**, **Mudar nome desta pasta** e **Mover esta pasta…** em Explorar → Arquivo.
 - **Mover no disco…** para vários ficheiros ou pastas selecionados.
 - **Mudar nome do ficheiro** e **Mover para outra pasta…** no cartão Organizar de cada música.
 
@@ -96,7 +105,7 @@ Garantias:
 
 ### Onde ficam as coisas que vêm do telemóvel
 
-Tudo o que vem do telemóvel (envios e cópias editadas) fica em `dados\recebidos\<data>\`, **sempre como ficheiro novo**. Se o nome já existir, fica `nome (2)`. Estes ficheiros também aparecem na pesquisa e em **Pastas → Recebidos do telemóvel**. Se os quiseres no arquivo, copia-os tu mesmo no Explorador do Windows.
+Tudo o que vem do telemóvel (envios e cópias editadas) fica em `dados\recebidos\<data>\`, **sempre como ficheiro novo**. Se o nome já existir, fica `nome (2)`. Estes ficheiros também aparecem na pesquisa e em **Explorar → Recebidos do telemóvel**. Se os quiseres no arquivo, copia-os tu mesmo no Explorador do Windows.
 
 ## 7. Como a app reconhece artista e música
 
@@ -117,6 +126,7 @@ Pastas genéricas como `Guitar Pro`, `PDF`, `Tabs`, letras soltas (`A`, `B`…) 
 - A app não arranca se a pasta `dados` estiver configurada dentro do arquivo.
 - Os testes automáticos (`testes\`) confirmam que, depois de indexar, pesquisar, receber envios, mover, mudar nomes e desfazer, o arquivo tem exatamente os mesmos ficheiros, com o mesmo conteúdo.
 - Apagar uma lista ou uma pasta virtual apaga só isso na app, nunca os ficheiros.
+- Artista, título, álbum e género editados na app ficam na base de dados da app e nunca são escritos nos ficheiros.
 
 Para correr os testes: `py -3 -m unittest discover testes`
 
