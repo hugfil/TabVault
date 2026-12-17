@@ -1,4 +1,4 @@
-"""Servidor local de tablaturas.
+"""TabVault — servidor local de tablaturas.
 
 Corre no PC Windows, indexa o arquivo e serve a app web para o telemóvel
 Android na rede de casa.
@@ -9,7 +9,8 @@ Regras de ouro:
   * O arquivo só muda quando o utilizador pede explicitamente para criar uma
     pasta, mover ou mudar o nome (ver organizar.py), e tudo fica no histórico.
   * Índice, listas, tags, pastas virtuais e ficheiros vindos do telemóvel
-    ficam na pasta 'dados' da própria app.
+    ficam em Documentos\\TabVault (ver local.py), separados do programa:
+    as atualizações nunca lhes mexem.
 """
 import configparser
 import json
@@ -30,15 +31,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local  # noqa: E402
+from atualizar import Atualizador  # noqa: E402
 from db import DB  # noqa: E402
 from metadata import decode_text  # noqa: E402
 from organizar import Organizer, OrgError  # noqa: E402
 
-APP_DIR = Path(__file__).resolve().parent
-BASE_DIR = APP_DIR.parent
-STATIC_DIR = APP_DIR / "static"
-CONFIG_FILE = BASE_DIR / "config.ini"
-VERSION = "0.4.1"
+VERSION = "0.5.0"
+BASE_DIR = local.USER_DIR          # caminhos relativos do config.ini partem daqui
+STATIC_DIR = local.STATIC_DIR
+CONFIG_FILE = local.CONFIG_FILE
 
 MAX_UPLOAD = 200 * 1024 * 1024
 
@@ -52,6 +54,9 @@ def load_config():
     arquivo = (g.get("arquivo") or "").strip().strip('"')
     dados = (g.get("dados") or "dados").strip().strip('"')
     porta = int(g.get("porta") or 8765)
+    a = cp["atualizacoes"] if cp.has_section("atualizacoes") else {}
+    procurar = (a.get("procurar") or "sim").strip().lower() not in ("nao", "não", "no", "0", "false")
+    chave = (a.get("chave_github") or "").strip()
     organizar = (g.get("organizar_disco") or "sim").strip().lower() not in ("nao", "não", "no", "0", "false")
     dados_p = Path(dados)
     if not dados_p.is_absolute():
@@ -60,21 +65,13 @@ def load_config():
         arquivo = arquivo.replace("\\", "/")
     if arquivo and not Path(arquivo).is_absolute():
         arquivo = str((BASE_DIR / arquivo).resolve())
-    return {"arquivo": arquivo, "dados": dados_p.resolve(), "porta": porta, "organizar_disco": organizar}
+    return {"arquivo": arquivo, "dados": dados_p.resolve(), "porta": porta, "organizar_disco": organizar,
+            "procurar_atualizacoes": procurar, "chave_github": chave}
 
 
 def save_config(arquivo: str):
     """Muda só a linha 'arquivo = …' do config.ini (mantém os comentários)."""
-    try:
-        text = CONFIG_FILE.read_text(encoding="utf-8-sig")
-    except OSError:
-        text = "[geral]\n"
-    line = f"arquivo = {arquivo}"
-    if re.search(r"(?m)^\s*arquivo\s*=.*$", text):
-        text = re.sub(r"(?m)^\s*arquivo\s*=.*$", lambda m: line, text, count=1)
-    else:
-        text = text.replace("[geral]", "[geral]\n" + line, 1)
-    CONFIG_FILE.write_text(text, encoding="utf-8")
+    local.mudar_valor("arquivo", arquivo, path=CONFIG_FILE)
 
 
 def is_inside(child: Path, parent: Path) -> bool:
@@ -98,6 +95,8 @@ class State:
         self.db = DB(self.data_dir / "indice.db")
         self.index_lock = threading.Lock()
         self.org = Organizer(self)
+        self.upd = Atualizador(VERSION, self.cfg.get("chave_github", ""))
+        self.server = None
 
     def roots(self):
         return {"arquivo": self.archive, "recebidos": self.inbox}
@@ -190,7 +189,7 @@ STATE: State = None  # type: ignore
 # ====================================================================== HTTP
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Tablaturas/" + VERSION
+    server_version = "TabVault/" + VERSION
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -323,6 +322,9 @@ class Handler(BaseHTTPRequestHandler):
             "endereco": f"http://{lan_ip()}:{st.cfg['porta']}",
             "local": self.is_local(),
             "organizar_disco": st.cfg.get("organizar_disco", True),
+            "pasta_utilizador": str(local.USER_DIR),
+            "dados": str(st.data_dir),
+            "instalada": local.FROZEN,
         })
 
     def api_reindex(self, qs):
@@ -339,6 +341,59 @@ class Handler(BaseHTTPRequestHandler):
         STATE.set_archive(path)
         STATE.reindex_async()
         self.send_json({"ok": True})
+
+    # ---------------------------------------------------------- atualizações
+    def api_update_check(self, qs):
+        if not STATE.cfg.get("procurar_atualizacoes", True) and qs.get("forcar") != "1":
+            return self.send_json({"atual": VERSION, "ha_nova": False, "desligado": True})
+        res = Atualizador.publico(STATE.upd.verificar(forcar=qs.get("forcar") == "1"))
+        res["pode_instalar"] = STATE.upd.pode_instalar()
+        res["tem_chave"] = bool(STATE.upd.chave)
+        res["estado"] = STATE.upd.estado
+        self.send_json(res)
+
+    def api_update_install(self, qs):
+        if not self.is_local():
+            return self.error_json(403, "Só é possível atualizar no próprio PC.")
+        if not STATE.upd.pode_instalar():
+            return self.error_json(400, "A atualização automática só funciona na versão instalada (TabVault-Setup).")
+        self.send_json({"ok": STATE.upd.instalar(parar_servidor)})
+
+    def api_update_key(self, qs):
+        if not self.is_local():
+            return self.error_json(403, "Só é possível mudar a configuração no próprio PC.")
+        chave = str(self.read_json().get("chave") or "").strip()
+        if chave and not re.fullmatch(r"[A-Za-z0-9_]{20,255}", chave):
+            return self.error_json(400, "Esta chave não parece válida (deve começar por github_pat_…).")
+        local.mudar_valor("chave_github", chave, "atualizacoes", path=CONFIG_FILE)
+        STATE.cfg["chave_github"] = chave
+        STATE.upd.chave = chave
+        self.send_json(Atualizador.publico(STATE.upd.verificar(forcar=True)))
+
+    def api_quit(self, qs):
+        if not self.is_local():
+            return self.error_json(403, "Só é possível fechar a app no próprio PC.")
+        self.send_json({"ok": True})
+        threading.Timer(0.5, parar_servidor).start()
+
+    # ---------------------------------------------------------- versões antigas
+    def api_old_find(self, qs):
+        if not self.is_local():
+            return self.error_json(403, "Só no próprio PC.")
+        self.send_json([{"pasta": str(p), "dados": str(d)} for p, _, d in local.procurar_instalacoes_antigas()])
+
+    def api_old_import(self, qs):
+        if not self.is_local():
+            return self.error_json(403, "Só no próprio PC.")
+        pasta = Path(str(self.read_json().get("pasta") or "").strip().strip('"'))
+        r = local._instalacao_antiga(pasta)
+        if not r:
+            return self.error_json(400, "Não encontrei aí uma versão anterior (pasta com config.ini e dados\\indice.db).")
+        destino = local.USER_DIR / ("dados-importados-" + time.strftime("%Y%m%d-%H%M%S"))
+        local.importar_de(pasta, r[0], r[1], destino)
+        local.mudar_valor("dados", destino.name)
+        self.send_json({"ok": True, "mensagem": "Dados importados. A app vai reiniciar."})
+        threading.Timer(0.5, reiniciar).start()
 
     def api_search(self, qs):
         res = STATE.db.search(qs.get("q", ""), qs.get("tipo", ""), int(qs.get("limite", 200)))
@@ -569,6 +624,12 @@ ROUTES = [
     ("GET", r"/api/estado", Handler.api_status),
     ("POST", r"/api/reindexar", Handler.api_reindex),
     ("POST", r"/api/config", Handler.api_config),
+    ("GET", r"/api/atualizacao", Handler.api_update_check),
+    ("POST", r"/api/atualizacao/instalar", Handler.api_update_install),
+    ("POST", r"/api/atualizacao/chave", Handler.api_update_key),
+    ("POST", r"/api/sair", Handler.api_quit),
+    ("GET", r"/api/versao-antiga", Handler.api_old_find),
+    ("POST", r"/api/versao-antiga/importar", Handler.api_old_import),
     ("GET", r"/api/pesquisa", Handler.api_search),
     ("GET", r"/api/pastas", Handler.api_browse),
     ("GET", r"/api/info/([0-9a-f]{16})", Handler.api_info),
@@ -606,6 +667,50 @@ ROUTES = [
 ]
 
 
+def parar_servidor():
+    """Fecha a app (usado ao atualizar e no botão «Fechar o TabVault»)."""
+    srv = STATE.server if STATE else None
+    if srv:
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+
+
+def reiniciar():
+    """Volta a arrancar a app (depois de importar dados)."""
+    import subprocess
+    if local.FROZEN:
+        cmd = [sys.executable, "--sem-browser"]
+    else:
+        cmd = [sys.executable, str(Path(__file__).resolve()), *[a for a in sys.argv[1:] if a != "--abrir"]]
+    parar_servidor()
+    time.sleep(1.5)
+    subprocess.Popen(cmd, close_fds=True)
+
+
+def ja_a_correr(porta) -> bool:
+    """Há outro TabVault nesta porta? (duplo clique no atalho com a app já aberta)"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{porta}/api/estado", timeout=2) as r:
+            return r.headers.get("Server", "").startswith(("TabVault/", "Tablaturas/"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def preparar_registo():
+    """Na versão instalada não há janela: as mensagens vão para tabvault.log."""
+    if not local.FROZEN:
+        return
+    try:
+        local.USER_DIR.mkdir(parents=True, exist_ok=True)
+        if local.LOG_FILE.exists() and local.LOG_FILE.stat().st_size > 2_000_000:
+            local.LOG_FILE.replace(local.LOG_FILE.with_suffix(".log.1"))
+        f = open(local.LOG_FILE, "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = f
+    except OSError:
+        import io
+        sys.stdout = sys.stderr = io.StringIO()
+
+
 def main():
     global STATE
     mimetypes.add_type("text/plain", ".cho")
@@ -614,15 +719,36 @@ def main():
     mimetypes.add_type("text/plain", ".tab")
     mimetypes.add_type("application/vnd.recordare.musicxml+xml", ".musicxml")
     mimetypes.add_type("application/vnd.recordare.musicxml", ".mxl")
-    STATE = State()
-    porta = STATE.cfg["porta"]
+    preparar_registo()
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), f"TabVault {VERSION}")
+    abrir = "--abrir" in sys.argv or (local.FROZEN and "--sem-browser" not in sys.argv)
+    porta = int(load_config()["porta"]) if CONFIG_FILE.exists() else 8765
     if "--porta" in sys.argv:
         porta = int(sys.argv[sys.argv.index("--porta") + 1])
-        STATE.cfg["porta"] = porta
-    srv = ThreadingHTTPServer(("0.0.0.0", porta), Handler)
+    if ja_a_correr(porta):
+        print("O TabVault já está a correr: só abro o browser.")
+        if abrir:
+            import webbrowser
+            webbrowser.open(f"http://localhost:{porta}")
+        return
+    migrado = local.preparar()
+    if migrado:
+        print(f" Dados da versão anterior copiados de {migrado} (a pasta antiga não foi alterada).")
+    STATE = State()
+    STATE.cfg["porta"] = porta
+    try:
+        srv = ThreadingHTTPServer(("0.0.0.0", porta), Handler)
+    except OSError as e:
+        print(f"ERRO: a porta {porta} está ocupada por outro programa ({e}).")
+        if local.FROZEN:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, f"A porta {porta} está ocupada por outro programa.\n"
+                                             f"Muda a porta em {CONFIG_FILE}.", "TabVault", 0x10)
+        sys.exit(1)
     srv.daemon_threads = True
+    STATE.server = srv
     print("=" * 60)
-    print(" Tablaturas — servidor local")
+    print(f" TabVault {VERSION} — servidor local")
     print("=" * 60)
     print(f" Arquivo (só leitura): {STATE.archive or '(ainda não configurado)'}")
     print(f" Dados da app:         {STATE.data_dir}")
@@ -633,13 +759,16 @@ def main():
     print(" Para parar: fechar esta janela ou Ctrl+C")
     print("=" * 60)
     STATE.reindex_async()
-    if "--abrir" in sys.argv:
+    if abrir:
         import webbrowser
         threading.Timer(1.0, webbrowser.open, (f"http://localhost:{porta}",)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        srv.server_close()
+        print("O servidor parou.")
 
 
 if __name__ == "__main__":

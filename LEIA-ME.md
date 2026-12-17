@@ -1,66 +1,51 @@
-# Tablaturas — protótipo (v0.4.1)
+# TabVault
 
-Uma pequena app para organizar e pesquisar as tuas tablaturas. Corre no **PC Windows** (onde está ligado o disco externo com o arquivo) e usa-se no **browser do PC** ou no **Chrome do Android**, na rede Wi-Fi de casa.
+As tuas tablaturas de guitarra (TXT, ChordPro, PDF, Guitar Pro, MusicXML, imagens) organizadas e pesquisáveis por artista e música. Corre no **PC Windows** (onde está ligado o disco externo com o arquivo) e usa-se no **browser do PC** ou no **Chrome do Android**, na rede Wi-Fi de casa.
 
-**A app nunca apaga nada no arquivo e nunca escreve por cima de um ficheiro.** O conteúdo dos ficheiros nunca é alterado. O arquivo só muda quando tu pedes para criar uma pasta, mover ou mudar um nome, e cada uma dessas alterações fica num histórico que se pode desfazer. O índice, as listas, as tags, as pastas virtuais e tudo o que vem do telemóvel ficam na pasta `dados` da própria app, fora do arquivo.
+**O TabVault nunca apaga nada no arquivo e nunca escreve por cima de um ficheiro.** O conteúdo dos ficheiros nunca é alterado. O arquivo só muda quando tu pedes para criar uma pasta, mover ou mudar um nome, e cada uma dessas alterações fica num histórico que se pode desfazer.
 
-### Correções da v0.4.1
+O que mudou em cada versão está em [NOVIDADES.md](NOVIDADES.md).
 
-- Ao tocar Guitar Pro ou MusicXML, o compasso que está a tocar fica sempre visível, logo abaixo da barra de ferramentas (antes ficava tapado por ela).
-- MusicXML só com pauta (sem tablatura) já aparece. Antes dava erro ao desenhar.
+## Onde fica cada coisa
 
-### Novidades da v0.4
-
-- **Novo visual:** ícones próprios, barra de navegação em baixo no telemóvel (como uma app) e três temas à escolha em **Definições → Aspeto**:
-  - **Palco** (o tema por omissão): escuro, com acordes em âmbar. Cansa menos a vista à noite e em palco.
-  - **Madeira:** claro e quente, papel creme e pau-rosa, títulos com letra serifada.
-  - **Estúdio:** claro e moderno, branco com violeta.
-- O botão redondo no canto de cima muda de tema rapidamente.
-
-### Novidades da v0.3
-
-- **Explorar em árvore:** pastas que abrem e fecham, com a vista à escolha: por artista, género, artista › álbum, ordem alfabética (A–Z), pastas do disco ou pastas virtuais. Tem um filtro rápido e botões para expandir e colapsar tudo. A app lembra-se da última vista que escolheste.
-- **Dados da música editáveis:** artista, título, álbum e **género** podem ser corrigidos ou acrescentados na app (cartão «Organizar» de cada música, ou «Género…» para vários ficheiros selecionados). Ficam só na app: **os ficheiros não são alterados**. O género também conta na pesquisa.
-
-### Novidades da v0.2
-
-- **Pastas virtuais e tags:** uma organização extra que só existe na app (ex.: «Rock › Anos 80», «Drop D»). O disco fica igual.
-- **Organizar o disco a sério:** criar pastas, mover e mudar nomes de ficheiros e pastas, com histórico e «desfazer».
-- Listas, tags e pastas virtuais acompanham os ficheiros quando eles mudam de sítio ou de nome.
-
-**Para atualizar a partir de uma versão anterior:** descompacta a nova versão numa pasta nova e copia para lá a pasta `dados` e o `config.ini` da versão antiga. Assim manténs as listas, as tags, as pastas virtuais e a pasta do arquivo.
+| | Onde | Quem lhe mexe |
+|---|---|---|
+| **Programa** | `%LOCALAPPDATA%\Programs\TabVault` | Só o instalador e as atualizações |
+| **Os teus dados** (listas, tags, pastas virtuais, histórico, definições, ficheiros vindos do telemóvel) | `Documentos\TabVault` | Só a app. As atualizações e a desinstalação **nunca** lhes tocam |
+| **O teu arquivo** de tablaturas | Onde quiseres (ex.: `E:\Tablaturas`) | Ninguém apaga nem escreve por cima |
 
 ---
 
-## 1. Instalar (só uma vez)
+## 1. Instalar
 
-1. Instala o **Python 3** (versão 3.10 ou mais recente): <https://www.python.org/downloads/>
-   - Na primeira janela do instalador, marca **"Add python.exe to PATH"**.
-2. Descompacta este zip numa pasta do PC, por exemplo `C:\Tablaturas-app`.
-   - Não a ponhas dentro da pasta do arquivo.
+1. Abre a página das versões no GitHub: <https://github.com/hugfil/tablaturas/releases/latest>
+2. Descarrega `TabVault-Setup-<versão>.exe` e faz duplo clique.
+   - Como o instalador não tem assinatura digital paga, o Windows pode mostrar «O Windows protegeu o seu PC». Carrega em **Mais informações → Executar assim mesmo**.
+   - Não pede palavra-passe de administrador e **não precisa do Python**.
+3. Escolhe se queres o atalho no ambiente de trabalho e se o TabVault abre quando o Windows arranca (assim o telemóvel pode ligar-se logo).
+4. Da primeira vez, o Windows pergunta se deixa o TabVault aceder à rede: escolhe **Redes privadas** e **Permitir**. Sem isto, o telemóvel não consegue ligar-se.
 
-## 2. Arrancar
+**Se já usavas uma versão anterior (0.1 a 0.4):** na primeira vez, o TabVault procura a pasta antiga e **copia** as listas, tags, pastas virtuais, histórico e a pasta do arquivo. A pasta antiga fica igual. Podes apagá-la tu quando vires que está tudo. Se as tuas listas não aparecerem, usa **Definições → Os teus dados → Importar dados de uma versão anterior**.
 
-- Faz duplo clique em **`iniciar.bat`**.
-- Abre-se uma janela preta (o servidor) e o browser com a app. **Enquanto quiseres usar a app, deixa essa janela aberta.** Para parar, fecha-a.
-- Da primeira vez, o Windows pode perguntar se deixa o Python aceder à rede: escolhe **Redes privadas** e clica em **Permitir**. Sem isto, o telemóvel não consegue ligar-se.
-- Da primeira vez, o script instala também o `pypdf`, que permite pesquisar o texto dentro dos PDFs. É opcional: sem ele, a app funciona na mesma.
+O TabVault não tem janela própria: abre no browser. Para o fechar, **Definições → Fechar o TabVault**. Para voltar a abrir, o atalho TabVault.
 
-A app arranca com **tablaturas de exemplo** (pasta `exemplos\arquivo`) para poderes experimentar.
+## 2. Atualizar
 
-## 3. Escolher o teu arquivo
+Em **Definições → Atualizações**, o TabVault diz se há uma versão nova. Carrega em **Atualizar agora**: descarrega, instala e volta a abrir sozinho, em cerca de um minuto. Também aparece um aviso quando abres a app no PC.
+
+Se o repositório do GitHub for privado, o GitHub só mostra as versões novas a quem tem uma chave. As Definições explicam como criar uma chave só de leitura (uma vez só) e onde a colar.
+
+### Escolher o teu arquivo
 
 No PC, abre **⚙︎ Definições**, escreve o caminho da pasta no disco externo (por exemplo `E:\Tablaturas`) e carrega em **Usar esta pasta**. A app indexa tudo. Com alguns milhares de ficheiros, isto pode demorar um ou dois minutos da primeira vez. Das vezes seguintes só lê o que mudou.
 
-Também podes mudar a linha `arquivo = …` no ficheiro `config.ini`.
-
-- **Se o disco estiver desligado**, a pesquisa continua a funcionar (o índice fica no PC). Só não abre os ficheiros. O índice não é apagado.
+- **Se o disco estiver desligado**, a pesquisa continua a funcionar (o índice fica no PC). Só não abre os ficheiros.
 - Quando juntares ficheiros novos ao arquivo, carrega em **⟳ Reindexar agora** (ou reinicia a app).
 
-## 4. Usar no telemóvel Android
+## 3. Usar no telemóvel Android
 
 1. O telemóvel tem de estar na **mesma rede Wi-Fi** que o PC.
-2. Abre no Chrome o endereço que aparece na janela do servidor (e em ⚙︎ Definições), por exemplo `http://192.168.1.20:8765`.
+2. Abre no Chrome o endereço que aparece em ⚙︎ Definições, por exemplo `http://192.168.1.20:8765`.
 3. No menu ⋮ do Chrome, escolhe **Adicionar ao ecrã principal** para ficar com um ícone.
 
 > Dica: no router, reserva um IP fixo para o PC (chama-se “reserva DHCP”). Assim o endereço não muda.
@@ -77,7 +62,7 @@ A partir daí, essa lista abre sem ligação ao PC: na rua, no ensaio ou em palc
 
 Se preferires não mexer nos flags do Chrome, cada lista tem **⬇ Descarregar ZIP**, que copia os ficheiros para o telemóvel.
 
-## 5. O que a app faz
+## 4. O que a app faz
 
 | | |
 |---|---|
@@ -88,7 +73,7 @@ Se preferires não mexer nos flags do Chrome, cada lista tem **⬇ Descarregar Z
 | **Editar cópia** | Num TXT ou ChordPro podes editar e guardar como **cópia nova**. O original fica intacto. Funciona também sem ligação: a cópia segue para o PC quando o telemóvel voltar a estar ligado. |
 | **Enviar** | Envia ficheiros do telemóvel para o PC. |
 
-## 6. Organizar
+## 5. Organizar
 
 Em **Explorar** há separadores: **🌳 Árvore**, **Arquivo**, **Pastas virtuais**, **Tags**, **Recebidos do telemóvel** e **Histórico**.
 
@@ -112,15 +97,15 @@ Garantias:
 
 - Se já existir um ficheiro ou pasta com o mesmo nome no destino, a app **recusa** e não muda nada. Nunca substitui.
 - Não há nenhum botão nem função para apagar ficheiros ou pastas do disco.
-- Tudo fica em **Histórico**, com **↶ Desfazer**, e também no ficheiro `dados\historico.txt`. A exceção é «criar pasta»: desfazê-la seria apagar a pasta, por isso a app não o faz. Uma pasta vazia que não queiras podes apagá-la tu no Explorador.
+- Tudo fica em **Histórico**, com **↶ Desfazer**, e também no ficheiro `Documentos\TabVault\dados\historico.txt`. A exceção é «criar pasta»: desfazê-la seria apagar a pasta, por isso a app não o faz. Uma pasta vazia que não queiras podes apagá-la tu no Explorador.
 - Listas, tags e pastas virtuais seguem os ficheiros quando eles mudam de sítio ou de nome. Isto também funciona quando moves ou mudas o nome de um ficheiro no Explorador do Windows: ao reindexar, a app reconhece-o pelo tamanho e pela data.
-- Se quiseres a app outra vez só de leitura, põe `organizar_disco = nao` no `config.ini`.
+- Se quiseres a app outra vez só de leitura, põe `organizar_disco = nao` no `config.ini` (em `Documentos\TabVault`).
 
 ### Onde ficam as coisas que vêm do telemóvel
 
-Tudo o que vem do telemóvel (envios e cópias editadas) fica em `dados\recebidos\<data>\`, **sempre como ficheiro novo**. Se o nome já existir, fica `nome (2)`. Estes ficheiros também aparecem na pesquisa e em **Explorar → Recebidos do telemóvel**. Se os quiseres no arquivo, copia-os tu mesmo no Explorador do Windows.
+Tudo o que vem do telemóvel (envios e cópias editadas) fica em `Documentos\TabVault\dados\recebidos\<data>\`, **sempre como ficheiro novo**. Se o nome já existir, fica `nome (2)`. Estes ficheiros também aparecem na pesquisa e em **Explorar → Recebidos do telemóvel**. Se os quiseres no arquivo, copia-os tu mesmo no Explorador do Windows.
 
-## 7. Como a app reconhece artista e música
+## 6. Como a app reconhece artista e música
 
 Por esta ordem:
 
@@ -130,20 +115,21 @@ Por esta ordem:
 
 Pastas genéricas como `Guitar Pro`, `PDF`, `Tabs`, letras soltas (`A`, `B`…) ou datas são ignoradas na procura do artista.
 
-## 8. Segurança do arquivo (o que está garantido)
+## 7. Segurança do arquivo (o que está garantido)
 
 - A app nunca abre os ficheiros do arquivo para escrever: o conteúdo nunca é alterado.
 - No arquivo, a app só faz o que pedires: criar pastas, mover e mudar nomes, sempre com `os.rename` (nunca copia e apaga). Recusa qualquer destino que já exista ou que fique fora do arquivo.
 - Não existe nenhuma função para apagar ficheiros ou pastas.
 - Os ficheiros vindos do telemóvel vão só para `dados\recebidos`, nunca por cima de outro.
 - A app não arranca se a pasta `dados` estiver configurada dentro do arquivo.
+- As atualizações só substituem o programa. Os dados em `Documentos\TabVault` e o arquivo nunca são tocados, nem ao desinstalar.
 - Os testes automáticos (`testes\`) confirmam que, depois de indexar, pesquisar, receber envios, mover, mudar nomes e desfazer, o arquivo tem exatamente os mesmos ficheiros, com o mesmo conteúdo.
 - Apagar uma lista ou uma pasta virtual apaga só isso na app, nunca os ficheiros.
 - Artista, título, álbum e género editados na app ficam na base de dados da app e nunca são escritos nos ficheiros.
 
 Para correr os testes: `py -3 -m unittest discover testes`
 
-## 9. Limitações deste protótipo
+## 8. Limitações
 
 - **Não tem palavra-passe.** Qualquer pessoa na tua rede Wi-Fi pode abrir a app e, desde a v0.2, mover ou mudar nomes no arquivo (nunca apagar). Numa rede de casa não há problema, mas não a uses em redes públicas.
 - Mover e mudar nomes no disco só funciona com ligação ao PC. Sem ligação, o telemóvel mostra as listas guardadas, mas não as tags nem as pastas virtuais.
@@ -151,16 +137,24 @@ Para correr os testes: `py -3 -m unittest discover testes`
 - PDFs digitalizados (só imagem) não têm texto pesquisável. A pesquisa usa o nome do ficheiro e a pasta.
 - Fora de casa, a app só mostra as listas guardadas no telemóvel. Para chegar ao arquivo inteiro fora de casa, um próximo passo seria o Tailscale (VPN gratuita), que também dá `https` e dispensa o flag do Chrome.
 
-## Ficheiros
+## Para quem mexe no código
+
+Cada versão está guardada no Git com uma etiqueta (`v0.1`, `v0.2`, …). Para publicar uma versão nova:
+
+1. Muda `VERSION` em `app/server.py` e acrescenta o que mudou em `NOVIDADES.md`.
+2. Envia para o ramo `main`. O GitHub Actions corre os testes no Windows, gera o `TabVault.exe` (PyInstaller) e o instalador (Inno Setup) e publica a Release `vX.Y.Z`. A app instalada encontra-a sozinha.
+
+Correr a partir do código (precisa do Python 3.10+): duplo clique em `iniciar.bat`.
 
 ```
-iniciar.bat              arranque com um clique
-iniciar-sem-janela.vbs   arranque sem janela (para pôr no Arranque do Windows)
-config.ini               pasta do arquivo, pasta de dados, porta e organizar_disco
 app\                     código (Python, sem dependências obrigatórias) e app web
+app\local.py             onde ficam os dados (Documentos\TabVault) e cópia das versões antigas
+app\atualizar.py         atualização automática a partir das Releases do GitHub
+installer\               PyInstaller (tabvault.spec) e Inno Setup (tabvault.iss)
+.github\workflows\       testes, instalador e publicação automáticos
 exemplos\arquivo\        tablaturas de exemplo
-dados\                   criada ao arrancar: índice, listas, tags, pastas virtuais, histórico e ficheiros recebidos
-testes\                  testes automáticos
+testes\                  testes automáticos:  py -3 -m unittest discover testes
+iniciar.bat              arranque a partir do código
 ```
 
-Inclui o [alphaTab](https://alphatab.net) (MPL-2.0) para desenhar Guitar Pro e MusicXML, com a fonte Bravura (SIL OFL) e o soundfont Sonivox (Apache 2.0). As licenças estão em `app\static\vendor\alphatab\`.
+Inclui o [alphaTab](https://alphatab.net) (MPL-2.0) para desenhar Guitar Pro e MusicXML, com a fonte Bravura (SIL OFL) e o soundfont Sonivox (Apache 2.0). As licenças estão em `app\static\vendor\alphatab\`. O instalador inclui o pypdf (BSD).

@@ -1,4 +1,4 @@
-/* Tablaturas — app web (PC e Android). Sem dependências externas. */
+/* TabVault — app web (PC e Android). Sem dependências externas. */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -70,6 +70,9 @@ function aplicarPrefs() {
   document.documentElement.dataset.tema = prefs.tema;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", { palco: "#0f1115", madeira: "#2a1c13", estudio: "#ffffff" }[prefs.tema]);
   document.documentElement.style.setProperty("--font-size", prefs.tamanho + "px");
+  const ic = `/icones/${prefs.tema}.svg`;
+  const logo = document.getElementById("logo"); if (logo) logo.src = ic;
+  const fav = document.getElementById("favicon"); if (fav) fav.href = ic;
 }
 aplicarPrefs();
 
@@ -993,7 +996,38 @@ vistas.definicoes = async () => {
         <button type="button" class="tema-cartao ${k === prefs.tema ? "ativo" : ""}" data-tema-op="${k}">
           <span class="amostra" data-tema="${k}"><i></i><i></i><i></i><b>Am</b></span>
           <span><strong>${t.nome}</strong><br><span class="muted peq">${t.desc}</span></span></button>`).join("")}</div></div>
-    <p class="muted peq">Versão ${esc(st.versao)} · Modo offline ${podeOffline ? "disponível" : "indisponível neste endereço"}.</p>`;
+    ${st.local ? `<div class="cartao" id="cartao-atualizacoes"><h2>Atualizações</h2><p class="muted peq">A verificar…</p></div>
+    <div class="cartao"><h2>Os teus dados</h2>
+      <p>Listas, tags, pastas virtuais, histórico e definições ficam em <b class="caminho">${esc(st.pasta_utilizador)}</b>. As atualizações da app nunca mexem nesta pasta, e o arquivo de tablaturas nunca é apagado nem alterado.</p>
+      <details><summary>Importar dados de uma versão anterior (0.1 a 0.4)</summary>
+        <p class="muted peq">Normalmente isto acontece sozinho na primeira vez. Use só se as suas listas não aparecerem. Os dados são <b>copiados</b>: a pasta antiga fica igual.</p>
+        <div class="linha"><button type="button" class="sec" id="proc-antiga">Procurar no PC</button></div>
+        <div id="antigas"></div>
+        <form class="linha" id="imp-antiga"><input type="text" name="pasta" placeholder="Ex.: C:\\Tablaturas-app\\tablaturas"><button>Importar desta pasta</button></form>
+      </details>
+      ${st.instalada ? `<hr style="border:0;border-top:1px solid var(--line);margin:1em 0">
+        <div class="linha"><button type="button" class="sec" id="sair">Fechar o TabVault</button></div>
+        <p class="muted peq">Desliga o servidor neste PC (o telemóvel deixa de ligar). Para voltar a abrir, use o atalho TabVault.</p>` : ""}
+    </div>` : ""}
+    <p class="muted peq">TabVault ${esc(st.versao)} · Modo offline ${podeOffline ? "disponível" : "indisponível neste endereço"}.</p>`;
+  if (st.local) {
+    cartaoAtualizacoes();
+    $("#proc-antiga").onclick = async (e) => {
+      e.target.disabled = true; $("#antigas").innerHTML = `<p class="muted peq">A procurar…</p>`;
+      const r = await api("/api/versao-antiga");
+      $("#antigas").innerHTML = r.length ? r.map(a => `<p class="caminho peq">${esc(a.pasta)} <button type="button" class="sec" data-imp="${esc(a.pasta)}">Importar</button></p>`).join("")
+        : `<p class="muted peq">Não encontrei nenhuma. Escreva o caminho da pasta antiga em baixo.</p>`;
+      app.querySelectorAll("[data-imp]").forEach(b => b.onclick = () => importarAntiga(b.dataset.imp));
+      e.target.disabled = false;
+    };
+    $("#imp-antiga").onsubmit = (e) => { e.preventDefault(); importarAntiga(e.target.pasta.value); };
+    const sair = $("#sair");
+    if (sair) sair.onclick = async () => {
+      if (!confirm("Fechar o TabVault neste PC?")) return;
+      await post("/api/sair");
+      app.innerHTML = `<div class="vazio">O TabVault foi fechado. Pode fechar esta janela.</div>`;
+    };
+  }
   $("#reind").onclick = async () => { await post("/api/reindexar"); setTimeout(route, 800); };
   app.querySelectorAll("[data-tema-op]").forEach(b => b.onclick = () => { prefs.tema = b.dataset.temaOp; guardarPrefs(); route(); });
   const cfg = $("#cfg");
@@ -1004,6 +1038,94 @@ vistas.definicoes = async () => {
   };
   if (ix.a_indexar) setTimeout(() => { if (location.hash.startsWith("#/definicoes")) route(); }, 1500);
 };
+
+async function importarAntiga(pasta) {
+  if (!pasta) return;
+  if (!confirm(`Copiar as listas, tags e definições de:\n${pasta}\n\nA pasta antiga não é alterada. A app reinicia a seguir.`)) return;
+  try {
+    const r = await post("/api/versao-antiga/importar", { pasta });
+    aviso(r.mensagem, true);
+    setTimeout(() => location.reload(), 5000);
+  } catch (err) { alert(err.message); }
+}
+
+const LINK_CHAVE = "https://github.com/settings/personal-access-tokens/new?name=TabVault%20atualiza%C3%A7%C3%B5es&description=Deixa%20o%20TabVault%20ver%20as%20vers%C3%B5es%20novas&target_name=hugfil&expires_in=none&contents=read";
+
+async function cartaoAtualizacoes(forcar = false) {
+  const el = $("#cartao-atualizacoes");
+  if (!el) return;
+  let u;
+  try { u = await api("/api/atualizacao" + (forcar ? "?forcar=1" : "")); }
+  catch (e) { el.innerHTML = `<h2>Atualizações</h2><p class="erro-txt">${esc(e.message)}</p>`; return; }
+  const est = u.estado || {};
+  let corpo;
+  if (est.a_instalar) {
+    corpo = `<p>${esc(est.mensagem)} ${est.progresso ? `(${est.progresso}%)` : ""}</p><progress max="100" value="${est.progresso || 0}"></progress>`;
+    setTimeout(() => cartaoAtualizacoes(), 1000);
+  } else if (u.ha_nova) {
+    corpo = `<p><b>Há uma versão nova: ${esc(u.nova)}</b> (tem a ${esc(u.atual)}).</p>
+      ${u.notas ? `<details><summary>O que mudou</summary><pre class="peq" style="white-space:pre-wrap">${esc(u.notas)}</pre></details>` : ""}
+      ${u.pode_instalar ? `<div class="linha"><button type="button" id="atualizar-ja">${I.atualizar} Atualizar agora</button></div>
+        <p class="muted peq">Demora cerca de um minuto. A app fecha, atualiza-se e volta a abrir sozinha. Os seus dados não são tocados.</p>`
+        : `<p class="muted peq">Está a correr a partir do código: descarregue o instalador em <a href="${esc(u.pagina)}" target="_blank" rel="noopener">GitHub</a>.</p>`}`;
+  } else if (u.precisa_chave) {
+    corpo = `<p>${esc(u.erro)}</p>
+      <ol class="peq">
+        <li>Abra <a href="${LINK_CHAVE}" target="_blank" rel="noopener">esta página do GitHub</a> (já vem preenchida).</li>
+        <li>Em <b>Repository access</b>, escolha <b>Only select repositories</b> e selecione o repositório do TabVault.</li>
+        <li>Carregue em <b>Generate token</b>, copie a chave (começa por <code>github_pat_</code>) e cole-a aqui.</li>
+      </ol>
+      <form class="linha" id="form-chave"><input type="password" name="chave" placeholder="github_pat_…" autocomplete="off"><button>Guardar chave</button></form>
+      <p class="muted peq">A chave só deixa ler. Fica guardada só neste PC, no config.ini dos seus dados.</p>`;
+  } else if (u.erro) {
+    corpo = `<p class="muted">Tem a versão ${esc(u.atual)}. ${esc(u.erro)}.</p>`;
+  } else if (u.desligado) {
+    corpo = `<p class="muted">Tem a versão ${esc(u.atual)}. A procura automática está desligada no config.ini.</p>`;
+  } else {
+    corpo = `<p><span class="ok-txt">●</span> Tem a versão mais recente (${esc(u.atual)}).</p>`;
+  }
+  if (!est.a_instalar && est.mensagem) corpo += `<p class="erro-txt peq">${esc(est.mensagem)}</p>`;
+  el.innerHTML = `<h2>Atualizações</h2>${corpo}
+    ${est.a_instalar ? "" : `<div class="linha"><button type="button" class="sec" id="procurar-atual">Procurar agora</button></div>`}`;
+  const b = $("#atualizar-ja");
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    try { await post("/api/atualizacao/instalar"); cartaoAtualizacoes(); esperarRegresso(); }
+    catch (e) { alert(e.message); b.disabled = false; }
+  };
+  const p = $("#procurar-atual");
+  if (p) p.onclick = () => cartaoAtualizacoes(true);
+  const f = $("#form-chave");
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await post("/api/atualizacao/chave", { chave: f.chave.value }); cartaoAtualizacoes(true); }
+    catch (err) { alert(err.message); }
+  };
+}
+
+function esperarRegresso() {
+  // durante a instalação o servidor desliga-se; quando voltar, recarrega a página
+  let jaCaiu = false;
+  const t = setInterval(async () => {
+    try {
+      const r = await fetch("/api/estado", { cache: "no-store" });
+      if (r.ok && jaCaiu) { clearInterval(t); location.reload(); }
+    } catch { jaCaiu = true; aviso("A atualizar o TabVault… a página volta sozinha.", true); }
+  }, 2000);
+}
+
+async function avisoAtualizacao() {
+  // no PC, uma vez por arranque: avisa discretamente se houver versão nova
+  try {
+    const st = await estado();
+    if (!st.local) return;
+    const u = await api("/api/atualizacao");
+    if (u.ha_nova) {
+      aviso(`Há uma versão nova do TabVault (${u.nova}). Veja em Definições → Atualizações.`, true);
+      setTimeout(() => aviso(""), 8000);
+    }
+  } catch { }
+}
 
 // ------------------------------------------------------------------ router
 async function route() {
@@ -1033,6 +1155,7 @@ window.addEventListener("hashchange", route);
 window.addEventListener("online", () => { api("/api/estado").then(enviarPendentes).catch(() => { }); });
 route();
 enviarPendentes();
+setTimeout(avisoAtualizacao, 3000);
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("/sw.js").catch(() => { });

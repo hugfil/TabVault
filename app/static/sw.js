@@ -1,7 +1,7 @@
 /* Service worker: permite usar as listas guardadas sem ligação ao PC. */
-const SHELL = "tablaturas-app-v3";
+const SHELL = "tabvault-app-v4";
 const FICHEIROS = "tablaturas-ficheiros-v1";
-const SHELL_URLS = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
+const SHELL_URLS = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-32.png", "/icon-180.png", "/icon-192.png", "/icon-512.png", "/icones/palco.svg", "/icones/madeira.svg", "/icones/estudio.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_URLS)).then(() => self.skipWaiting()));

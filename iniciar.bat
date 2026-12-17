@@ -1,7 +1,7 @@
 @echo off
-rem Tablaturas - arranque com um clique (Windows)
+rem TabVault - arranque (a partir do codigo) com um clique (Windows)
 cd /d "%~dp0"
-title Tablaturas - servidor (fechar esta janela para parar)
+title TabVault - servidor (fechar esta janela para parar)
 
 set "PY="
 py -3 --version >nul 2>nul && set "PY=py -3"

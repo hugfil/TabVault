@@ -4,3 +4,4 @@ dados/
 build/
 dist/
 .venv/
+installer/versao-windows.txt

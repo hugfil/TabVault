@@ -1,0 +1,106 @@
+# A cada alteração no ramo main:
+#   1. corre os testes no Windows
+#   2. gera o TabVault.exe (PyInstaller) e o instalador (Inno Setup)
+#   3. se a versão em app/server.py ainda não foi publicada, cria a etiqueta
+#      vX.Y.Z e a versão (Release) no GitHub com o instalador.
+# A app instalada vai buscar as versões novas a essas Releases.
+name: Versão
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: versao
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Etiquetas das versões antigas (v0.1 a v0.4.1)
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          while read -r tag msg; do
+            [ -z "$tag" ] && continue
+            if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              sha=$(git log --format=%H --grep="^$tag - " | tail -n1)
+              if [ -n "$sha" ]; then git tag -a "$tag" "$sha" -m "Versão ${tag#v}" && git push origin "$tag"; fi
+            fi
+          done < .github/versoes-antigas.txt
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar ferramentas
+        run: python -m pip install --disable-pip-version-check pyinstaller pypdf
+
+      - name: Testes
+        env:
+          TABVAULT_SEM_MIGRACAO: "1"
+        run: python -m unittest discover testes -v
+
+      - name: Versão
+        id: v
+        run: python installer/gerar_versao.py $env:GITHUB_OUTPUT
+
+      - name: TabVault.exe
+        run: pyinstaller --noconfirm --clean installer/tabvault.spec
+
+      - name: Teste rápido do .exe
+        shell: pwsh
+        env:
+          TABVAULT_PASTA: ${{ runner.temp }}\tv-teste
+          TABVAULT_SEM_MIGRACAO: "1"
+        run: |
+          $p = Start-Process dist\TabVault\TabVault.exe -ArgumentList "--sem-browser","--porta","8799" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+            Start-Sleep 1
+            try { $r = Invoke-RestMethod http://127.0.0.1:8799/api/estado; $ok = $r.versao -eq "${{ steps.v.outputs.versao }}" } catch {}
+          }
+          Invoke-RestMethod -Method Post http://127.0.0.1:8799/api/sair | Out-Null
+          Start-Sleep 2
+          if (-not $p.HasExited) { Stop-Process $p }
+          Get-Content "$env:TABVAULT_PASTA\tabvault.log" -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "O TabVault.exe não arrancou" }
+
+      - name: Instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /Qp "/DVersao=${{ steps.v.outputs.versao }}" installer\tabvault.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = "dist\TabVault-Setup-${{ steps.v.outputs.versao }}.exe"
+          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() + "  TabVault-Setup-${{ steps.v.outputs.versao }}.exe" | Out-File -Encoding ascii "$exe.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TabVault-Setup-${{ steps.v.outputs.versao }}
+          path: dist/TabVault-Setup-*
+
+      - name: Publicar a versão (se for nova)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.versao }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/v$V" >/dev/null; then
+            echo "A v$V já está publicada. Para publicar, aumente VERSION em app/server.py."
+            exit 0
+          fi
+          python installer/notas.py "$V" > notas.md
+          gh release create "v$V" dist/TabVault-Setup-$V.exe dist/TabVault-Setup-$V.exe.sha256 \
+            --target "$GITHUB_SHA" --title "TabVault $V" --notes-file notas.md

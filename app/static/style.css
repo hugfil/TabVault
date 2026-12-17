@@ -88,7 +88,7 @@ input[type=checkbox] { accent-color: var(--accent); }
   padding: .55em 1em; padding-top: max(.55em, env(safe-area-inset-top)); }
 #topo .marca { display: flex; align-items: center; gap: .55em; text-decoration: none; font-weight: 750; font-size: 1.08em;
   font-family: var(--font-head); letter-spacing: -.01em; }
-#topo .logo { width: 1.9em; height: 1.9em; display: grid; place-items: center; color: var(--accent); }
+#topo .logo { width: 2em; height: 2em; display: block; border-radius: 22%; }
 #topo .logo .ic { width: 100%; height: 100%; }
 #nav { display: flex; gap: .2em; margin-left: auto; }
 #nav a { display: flex; align-items: center; gap: .45em; text-decoration: none; padding: .45em .8em; border-radius: 999px;
