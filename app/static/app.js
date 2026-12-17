@@ -857,21 +857,29 @@ vistas.ver = async (params, key) => {
   } else if (f.kind === "guitarpro" || f.kind === "musicxml") {
     ferr.innerHTML = `
       <select id="pista" style="width:auto"></select>
-      <select id="perfil" style="width:auto"><option value="Tab">Só tablatura</option><option value="ScoreTab">Pauta + tablatura</option><option value="Score">Só pauta</option></select>
+      <select id="perfil" style="width:auto"><option value="Tab">Só tablatura</option><option value="ScoreTab">Pauta + tablatura</option><option value="Score">Só pauta</option><option value="Default">Como no ficheiro</option></select>
       <span class="grupo"><button id="play" disabled>${I.play} Ouvir</button><button id="stop" aria-label="Parar">${I.parar}</button></span>${botoesComuns}`;
     corpo.innerHTML = `<p class="muted peq" id="at-msg">A desenhar a partitura…</p><div id="at-wrap"><div id="at"></div></div>`;
     await carregarAlphaTab();
     const buf = await (await fetch(ficheiroUrl)).arrayBuffer();
     const el = $("#at");
+    // MusicXML costuma ter só pauta (sem tablatura): mostrar como está no ficheiro
+    const perfilInicial = f.kind === "musicxml" ? "Default" : "Tab";
+    $("#perfil").value = perfilInicial;
     atApi = new alphaTab.AlphaTabApi(el, {
       core: { fontDirectory: "/vendor/alphatab/font/", useWorkers: false },
-      display: { staveProfile: "Tab", scale: window.innerWidth < 600 ? 0.8 : 1.0 },
+      display: { staveProfile: perfilInicial, scale: window.innerWidth < 600 ? 0.8 : 1.0 },
       player: {
-        playerMode: 2, soundFont: "/vendor/alphatab/soundfont/sonivox.sf2", scrollOffsetY: -80, scrollMode: 0,
+        playerMode: 2, soundFont: "/vendor/alphatab/soundfont/sonivox.sf2", scrollOffsetY: -margemTopo(), scrollMode: 0,
         outputMode: window.isSecureContext ? 0 : 1,
       },
     });
     atApi.scoreLoaded.on(score => {
+      const temTab = score.tracks.some(t => t.staves.some(st => st.showTablature && st.tuning && st.tuning.length));
+      if (!temTab && atApi.settings.display.staveProfile === alphaTab.StaveProfile.Tab) {
+        atApi.settings.display.staveProfile = alphaTab.StaveProfile.Default; atApi.updateSettings();
+        $("#perfil").value = "Default";
+      }
       const sel = $("#pista");
       sel.innerHTML = score.tracks.map((t, i) => `<option value="${i}">${esc(t.name || "Pista " + (i + 1))}</option>`).join("");
       sel.onchange = () => atApi.renderTracks([score.tracks[+sel.value]]);
@@ -881,9 +889,12 @@ vistas.ver = async (params, key) => {
     atApi.error.on(e => { const m = $("#at-msg"); if (m) m.innerHTML = `Não foi possível desenhar este ficheiro (${esc(e?.message || e)}). Usa «Abrir original».`; });
     atApi.playerReady.on(() => { $("#play").disabled = false; });
     atApi.playerStateChanged.on(e => {
-      // só acompanha a partitura com a página enquanto está a tocar
-      const modo = e.state === 1 ? 1 : 0;
-      if (atApi.settings.player.scrollMode !== modo) { atApi.settings.player.scrollMode = modo; atApi.updateSettings(); } $("#play").innerHTML = e.state === 1 ? `${I.pausa} Pausa` : `${I.play} Ouvir`; });
+      // só acompanha a partitura com a página enquanto está a tocar, e deixa o compasso
+      // atual logo abaixo do topo e da barra de ferramentas (que ficam fixos no ecrã)
+      const modo = e.state === 1 ? 1 : 0, margem = -margemTopo();
+      if (atApi.settings.player.scrollMode !== modo || atApi.settings.player.scrollOffsetY !== margem) {
+        atApi.settings.player.scrollMode = modo; atApi.settings.player.scrollOffsetY = margem; atApi.updateSettings();
+      } $("#play").innerHTML = e.state === 1 ? `${I.pausa} Pausa` : `${I.play} Ouvir`; });
     $("#play").onclick = () => atApi.playPause();
     $("#stop").onclick = () => atApi.stop();
     $("#perfil").onchange = (e) => { atApi.settings.display.staveProfile = alphaTab.StaveProfile[e.target.value]; atApi.updateSettings(); atApi.render(); };
@@ -894,6 +905,12 @@ vistas.ver = async (params, key) => {
   }
   const addl = $("#addl"); if (addl) addl.onclick = () => dialogoLista([f]);
 };
+
+function margemTopo() {
+  // altura ocupada no topo do ecrã pelo cabeçalho e pela barra de ferramentas fixa
+  const t = document.querySelector("#topo"), f = document.querySelector("#ferr");
+  return Math.round((t ? t.offsetHeight : 56) + (f ? f.offsetHeight : 0) + 16);
+}
 
 let alphaTabPromise = null;
 function carregarAlphaTab() {

@@ -1,8 +1,13 @@
-# Tablaturas — protótipo (v0.4)
+# Tablaturas — protótipo (v0.4.1)
 
 Uma pequena app para organizar e pesquisar as tuas tablaturas. Corre no **PC Windows** (onde está ligado o disco externo com o arquivo) e usa-se no **browser do PC** ou no **Chrome do Android**, na rede Wi-Fi de casa.
 
 **A app nunca apaga nada no arquivo e nunca escreve por cima de um ficheiro.** O conteúdo dos ficheiros nunca é alterado. O arquivo só muda quando tu pedes para criar uma pasta, mover ou mudar um nome, e cada uma dessas alterações fica num histórico que se pode desfazer. O índice, as listas, as tags, as pastas virtuais e tudo o que vem do telemóvel ficam na pasta `dados` da própria app, fora do arquivo.
+
+### Correções da v0.4.1
+
+- Ao tocar Guitar Pro ou MusicXML, o compasso que está a tocar fica sempre visível, logo abaixo da barra de ferramentas (antes ficava tapado por ela).
+- MusicXML só com pauta (sem tablatura) já aparece. Antes dava erro ao desenhar.
 
 ### Novidades da v0.4
 

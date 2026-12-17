@@ -38,7 +38,7 @@ APP_DIR = Path(__file__).resolve().parent
 BASE_DIR = APP_DIR.parent
 STATIC_DIR = APP_DIR / "static"
 CONFIG_FILE = BASE_DIR / "config.ini"
-VERSION = "0.4"
+VERSION = "0.4.1"
 
 MAX_UPLOAD = 200 * 1024 * 1024
 
