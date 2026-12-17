@@ -129,7 +129,7 @@ class TestAtualizador(unittest.TestCase):
         self.assertEqual(versao_tuplo("0.5.0"), versao_tuplo("v0.5.0"))
 
     def test_sem_rede_nao_rebenta(self):
-        a = Atualizador("0.5.0", repositorio="hugfil/tablaturas")
+        a = Atualizador("0.5.0", repositorio="hugfil/TabVault")
         a._pedido = lambda *x, **k: (_ for _ in ()).throw(OSError("sem rede"))
         res = a.verificar()
         self.assertFalse(res["ha_nova"])

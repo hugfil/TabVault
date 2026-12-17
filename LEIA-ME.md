@@ -18,7 +18,7 @@ O que mudou em cada versão está em [NOVIDADES.md](NOVIDADES.md).
 
 ## 1. Instalar
 
-1. Abre a página das versões no GitHub: <https://github.com/hugfil/tablaturas/releases/latest>
+1. Abre a página das versões no GitHub: <https://github.com/hugfil/TabVault/releases/latest>
 2. Descarrega `TabVault-Setup-<versão>.exe` e faz duplo clique.
    - Como o instalador não tem assinatura digital paga, o Windows pode mostrar «O Windows protegeu o seu PC». Carrega em **Mais informações → Executar assim mesmo**.
    - Não pede palavra-passe de administrador e **não precisa do Python**.

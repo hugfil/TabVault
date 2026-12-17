@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-REPOSITORIO = "hugfil/tablaturas"     # o GitHub redireciona se o nome mudar
+REPOSITORIO = "hugfil/TabVault"   
 API = "https://api.github.com"
 INTERVALO = 6 * 3600                  # procurar no máximo de 6 em 6 horas
 
