@@ -1,8 +1,16 @@
-# Tablaturas — protótipo (v0.3)
+# Tablaturas — protótipo (v0.4)
 
 Uma pequena app para organizar e pesquisar as tuas tablaturas. Corre no **PC Windows** (onde está ligado o disco externo com o arquivo) e usa-se no **browser do PC** ou no **Chrome do Android**, na rede Wi-Fi de casa.
 
 **A app nunca apaga nada no arquivo e nunca escreve por cima de um ficheiro.** O conteúdo dos ficheiros nunca é alterado. O arquivo só muda quando tu pedes para criar uma pasta, mover ou mudar um nome, e cada uma dessas alterações fica num histórico que se pode desfazer. O índice, as listas, as tags, as pastas virtuais e tudo o que vem do telemóvel ficam na pasta `dados` da própria app, fora do arquivo.
+
+### Novidades da v0.4
+
+- **Novo visual:** ícones próprios, barra de navegação em baixo no telemóvel (como uma app) e três temas à escolha em **Definições → Aspeto**:
+  - **Palco** (o tema por omissão): escuro, com acordes em âmbar. Cansa menos a vista à noite e em palco.
+  - **Madeira:** claro e quente, papel creme e pau-rosa, títulos com letra serifada.
+  - **Estúdio:** claro e moderno, branco com violeta.
+- O botão redondo no canto de cima muda de tema rapidamente.
 
 ### Novidades da v0.3
 

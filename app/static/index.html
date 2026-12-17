@@ -3,23 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d2733">
+<meta name="theme-color" content="#0f1115">
 <title>Tablaturas</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-192.png">
+<script>try{var t=JSON.parse(localStorage.getItem("tab.prefs")||"{}").tema;document.documentElement.dataset.tema=t||"palco"}catch(e){document.documentElement.dataset.tema="palco"}</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header id="topo">
-  <a href="#/" class="marca" aria-label="Início">🎸 <span>Tablaturas</span></a>
-  <nav>
-    <a href="#/" data-nav="pesquisa">Pesquisar</a>
-    <a href="#/arvore" data-nav="pastas">Explorar</a>
-    <a href="#/listas" data-nav="listas">Listas</a>
-    <a href="#/enviar" data-nav="enviar">Enviar</a>
-    <a href="#/definicoes" data-nav="definicoes" aria-label="Definições">⚙︎</a>
+  <a href="#/" class="marca" aria-label="Início"><span class="logo" data-icon="palheta"></span><span class="marca-txt">Tablaturas</span></a>
+  <nav id="nav">
+    <a href="#/" data-nav="pesquisa"><i data-icon="pesquisar"></i><span>Pesquisar</span></a>
+    <a href="#/arvore" data-nav="pastas"><i data-icon="explorar"></i><span>Explorar</span></a>
+    <a href="#/listas" data-nav="listas"><i data-icon="listas"></i><span>Listas</span></a>
+    <a href="#/enviar" data-nav="enviar"><i data-icon="enviar"></i><span>Enviar</span></a>
+    <a href="#/definicoes" data-nav="definicoes"><i data-icon="definicoes"></i><span>Definições</span></a>
   </nav>
+  <button id="tema-rapido" class="icone-btn" title="Mudar tema" aria-label="Mudar tema"><i data-icon="tema"></i></button>
 </header>
 <div id="aviso" hidden></div>
 <main id="app"></main>

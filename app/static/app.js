@@ -7,6 +7,45 @@ const OFFLINE_CACHE = "tablaturas-ficheiros-v1";
 const TIPOS = { "": "Todos", texto: "Texto", chordpro: "ChordPro", guitarpro: "Guitar Pro", pdf: "PDF", musicxml: "MusicXML", imagem: "Imagem" };
 const TEXTO_EXTS = ["texto", "chordpro"];
 
+// ------------------------------------------------------------------ ícones (SVG próprios, herdam a cor do texto)
+const ICONES = {
+  pesquisar: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/>',
+  explorar: '<path d="M6 3v18M6 8h5M6 16h5"/><rect x="11" y="5" width="9" height="6" rx="1.5"/><rect x="11" y="13" width="9" height="6" rx="1.5"/>',
+  listas: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  enviar: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
+  definicoes: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  pasta: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/>',
+  virtual: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z" stroke-dasharray="3 2.4"/><path d="M12 10.5l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2-1.45-1.4 2-.3z" fill="currentColor" stroke="none"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  historico: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  telemovel: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18h2"/>',
+  atualizar: '<path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.6"/><path d="M20 3v5.6h-5.6"/>',
+  descarregar: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  editar: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  desfazer: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  play: '<path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor"/>',
+  pausa: '<path d="M8 5v14M16 5v14"/>',
+  parar: '<rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/>',
+  selecionar: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5.5"/>',
+  expandir: '<path d="M7 9l5 5 5-5"/><path d="M7 4h10M7 20h10"/>',
+  colapsar: '<path d="M7 15l5-5 5 5"/><path d="M7 4h10M7 20h10"/>',
+  ficheiro: '<path d="M14 3H6.5A2.5 2.5 0 0 0 4 5.5v13A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V9z"/><path d="M14 3v6h6"/>',
+  abrir: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/>',
+  tema: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
+  rolar: '<path d="M12 4v16M7 15l5 5 5-5"/>',
+  mover: '<path d="M5 12h14M14 7l5 5-5 5"/>',
+  arrastar: '<path d="M12 5v14M8 9l4-4 4 4M8 15l4 4 4-4"/>',
+  palheta: '<path d="M12 2.5c-5 0-8.5 2-8.5 5.2 0 4.6 4.6 10.6 7.2 13.2a1.8 1.8 0 0 0 2.6 0c2.6-2.6 7.2-8.6 7.2-13.2 0-3.2-3.5-5.2-8.5-5.2z" fill="currentColor" stroke="none"/><path d="M8 8.2h8M8.6 11.2h6.8M9.6 14.2h4.8" stroke="var(--logo-linhas, #0008)" stroke-width="1.4"/>',
+};
+const I = new Proxy({}, {
+  get: (_, nome) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ""}</svg>`,
+});
+function preencherIcones(raiz = document) {
+  raiz.querySelectorAll("[data-icon]").forEach(el => { if (!el.firstChild) el.innerHTML = I[el.dataset.icon]; });
+}
+
 // ------------------------------------------------------------------ utilitários
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -19,10 +58,17 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem("tab." + k)) ?? d; } catch { return d; } },
   set(k, v) { localStorage.setItem("tab." + k, JSON.stringify(v)); },
 };
-const prefs = Object.assign({ tamanho: 16, escuro: false }, store.get("prefs", {}));
+const TEMAS = {
+  palco: { nome: "Palco", desc: "Escuro, com âmbar de luz de palco. Cansa menos a vista à noite e em palco." },
+  madeira: { nome: "Madeira", desc: "Claro e quente, papel creme e pau-rosa, como um caderno de música." },
+  estudio: { nome: "Estúdio", desc: "Claro e moderno, branco limpo com violeta. Muito legível de dia." },
+};
+const prefs = Object.assign({ tamanho: 16, tema: "palco" }, store.get("prefs", {}));
+if (!TEMAS[prefs.tema]) prefs.tema = "palco";
 function guardarPrefs() { store.set("prefs", prefs); aplicarPrefs(); }
 function aplicarPrefs() {
-  document.documentElement.classList.toggle("escuro", !!prefs.escuro);
+  document.documentElement.dataset.tema = prefs.tema;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", { palco: "#0f1115", madeira: "#2a1c13", estudio: "#ffffff" }[prefs.tema]);
   document.documentElement.style.setProperty("--font-size", prefs.tamanho + "px");
 }
 aplicarPrefs();
@@ -229,7 +275,7 @@ async function dialogoLista(itens) {
 }
 
 function itemFicheiro(f, extra = "") {
-  const sub = [f.artist, f.album, f.genre, f.source === "recebidos" ? "📱 cópia recebida" : "", f.relpath].filter(Boolean).join(" · ");
+  const sub = [f.artist, f.album, f.genre, f.source === "recebidos" ? "cópia recebida do telemóvel" : "", f.relpath].filter(Boolean).join(" · ");
   const li = h(`<li>
     <span class="tipo ${esc(f.kind)}">${esc(f.ext.replace(".", ""))}</span>
     <a class="principal" href="#/ver/${f.key}${extra}">
@@ -237,7 +283,7 @@ function itemFicheiro(f, extra = "") {
       <div class="sub">${esc(sub)}</div>
       ${f.trecho ? `<div class="trecho">${esc(f.trecho).replace(/«/g, "<b>").replace(/»/g, "</b>")}</div>` : ""}
     </a>
-    <button class="sec peq" title="Adicionar a uma lista">＋ Lista</button></li>`).firstChild;
+    <button class="sec peq" title="Adicionar a uma lista">${I.mais} Lista</button></li>`).firstChild;
   li.querySelector("button").onclick = () => dialogoLista([f]);
   return li;
 }
@@ -261,7 +307,7 @@ vistas.pesquisa = async (params) => {
   async function buscar(texto) {
     try {
       const r = await api(`/api/pesquisa?q=${encodeURIComponent(texto)}&tipo=${tipo}`);
-      if (!r.length) { res.innerHTML = `<div class="vazio">${texto ? "Nada encontrado." : "O índice está vazio. Confirma a pasta do arquivo em ⚙︎ Definições."}</div>`; return; }
+      if (!r.length) { res.innerHTML = `<div class="vazio">${texto ? "Nada encontrado." : "O índice está vazio. Confirma a pasta do arquivo em Definições."}</div>`; return; }
       const ul = h(`<ul class="lista"></ul>`).firstChild;
       r.forEach(f => ul.append(itemFicheiro(f)));
       res.innerHTML = `<p class="muted peq">${r.length === 200 ? "Primeiros 200 resultados" : r.length + " resultado(s)"}</p>`;
@@ -327,7 +373,7 @@ async function escolherPastaVirtual(titulo) {
 async function escolherPastaDisco(titulo, texto) {
   const todas = await api("/api/disco/pastas");
   return escolher({
-    titulo, texto, opcoes: todas.map(p => ({ valor: p, rotulo: p ? "📁 " + p.replaceAll("/", " › ") : "📁 (pasta principal do arquivo)" })),
+    titulo, texto, opcoes: todas.map(p => ({ valor: p, rotulo: p ? p.replaceAll("/", " › ") : "(pasta principal do arquivo)" })),
   });
 }
 async function moverNoDisco(caminhos, destino) {
@@ -337,7 +383,7 @@ async function moverNoDisco(caminhos, destino) {
 }
 function chips(fonte) {
   const c = (id, rot, href) => `<a class="chip ${fonte === id ? "ativo" : ""}" href="${href}">${rot}</a>`;
-  return `<div class="chips">${c("arvore", "🌳 Árvore", "#/arvore")}${c("arquivo", "Arquivo", "#/pastas")}${c("virtuais", "Pastas virtuais", "#/virtuais")}${c("tags", "Tags", "#/tags")}${c("recebidos", "Recebidos do telemóvel", "#/pastas?fonte=recebidos")}${c("historico", "Histórico", "#/historico")}</div>`;
+  return `<div class="chips">${c("arvore", I.explorar + " Árvore", "#/arvore")}${c("arquivo", I.pasta + " Arquivo", "#/pastas")}${c("virtuais", I.virtual + " Pastas virtuais", "#/virtuais")}${c("tags", I.tag + " Tags", "#/tags")}${c("recebidos", I.telemovel + " Recebidos", "#/pastas?fonte=recebidos")}${c("historico", I.historico + " Histórico", "#/historico")}</div>`;
 }
 const aviso2 = (m) => { aviso(m, true); setTimeout(() => aviso(""), 2500); };
 
@@ -354,8 +400,8 @@ vistas.pastas = async (params) => {
   app.innerHTML = `${chips(fonte)}
     <div class="migalhas">${mig}</div>
     ${fonte === "arquivo" ? `<div class="barra-acoes">
-      <button class="sec peq" id="sel">${selecionar ? "✓ Terminar seleção" : "☐ Selecionar"}</button>
-      ${podeDisco ? `<button class="sec peq" id="mk">＋ Nova pasta no disco</button>
+      <button class="sec peq" id="sel">${I.selecionar} ${selecionar ? "Terminar seleção" : "Selecionar"}</button>
+      ${podeDisco ? `<button class="sec peq" id="mk">${I.mais} Nova pasta no disco</button>
         ${pasta ? `<button class="sec peq" id="ren">Mudar nome desta pasta</button><button class="sec peq" id="mv">Mover esta pasta…</button>` : ""}` : ""}
     </div>` : ""}
     <div id="conteudo"></div>`;
@@ -365,7 +411,7 @@ vistas.pastas = async (params) => {
     const ul = h(`<ul class="lista"></ul>`).firstChild;
     for (const p of r.pastas) {
       const caminho = juntar(pasta, p.nome);
-      ul.append(h(`<li>${selecionar ? `<input type="checkbox" data-pasta="${esc(caminho)}">` : ""}<span>📁</span><a class="principal" href="${urlPasta(caminho)}">
+      ul.append(h(`<li>${selecionar ? `<input type="checkbox" data-pasta="${esc(caminho)}">` : ""}<span class="ico-caixa">${I.pasta}</span><a class="principal" href="${urlPasta(caminho)}">
         <div class="titulo">${esc(p.nome)}</div><div class="sub">${p.n ? p.n + " ficheiro(s)" : "sem tablaturas"}</div></a></li>`));
     }
     for (const f of r.ficheiros) {
@@ -377,8 +423,8 @@ vistas.pastas = async (params) => {
   }
   if (selecionar) {
     const barra = h(`<div class="selecao"><span id="nsel">0 selecionados</span><span class="espaco"></span>
-      ${podeDisco ? `<button id="s-mv">Mover no disco…</button>` : ""}
-      <button id="s-vf">＋ Pasta virtual</button><button id="s-tag">＋ Tag</button><button id="s-gen">Género…</button><button id="s-lista">＋ Lista</button></div>`);
+      ${podeDisco ? `<button id="s-mv">${I.mover} Mover no disco…</button>` : ""}
+      <button id="s-vf">${I.virtual} Pasta virtual</button><button id="s-tag">${I.tag} Tag</button><button id="s-gen">Género…</button><button id="s-lista">${I.mais} Lista</button></div>`);
     c.append(barra);
     const marcados = () => [...app.querySelectorAll("input[type=checkbox]:checked")];
     const chaves = () => marcados().filter(x => x.dataset.key).map(x => ({ key: x.dataset.key }));
@@ -415,7 +461,7 @@ vistas.pastas = async (params) => {
     };
     $("#s-lista").onclick = () => { const ks = chaves(); if (precisa(ks)) dialogoLista(ks.map(k => r.ficheiros.find(f => f.key === k.key))); };
   } else if (r.ficheiros.length > 1) {
-    const b = h(`<p><button class="sec">＋ Adicionar os ${r.ficheiros.length} ficheiros desta pasta a uma lista</button></p>`);
+    const b = h(`<p><button class="sec">${I.mais} Adicionar os ${r.ficheiros.length} ficheiros desta pasta a uma lista</button></p>`);
     b.querySelector("button").onclick = () => dialogoLista(r.ficheiros);
     c.append(b);
   }
@@ -461,7 +507,7 @@ vistas.arvore = async (params) => {
       <select id="vista" style="width:auto">${Object.entries(VISTAS).map(([k, v]) => `<option value="${k}" ${k === vista ? "selected" : ""}>Ver por: ${v}</option>`).join("")}</select>
       <input type="search" id="filtro" placeholder="Filtrar…" style="flex:1;min-width:8em" autocomplete="off">
     </div>
-    <div class="barra-acoes"><button class="sec peq" id="abrir">⊞ Expandir tudo</button><button class="sec peq" id="fechar">⊟ Colapsar tudo</button>
+    <div class="barra-acoes"><button class="sec peq" id="abrir">${I.expandir} Expandir tudo</button><button class="sec peq" id="fechar">${I.colapsar} Colapsar tudo</button>
       <span class="muted peq" id="total"></span></div>
     <div id="arvore" class="arvore"></div>`;
   $("#vista").onchange = (e) => { location.hash = `#/arvore?vista=${e.target.value}`; };
@@ -517,19 +563,19 @@ vistas.virtuais = async (params, id) => {
   app.innerHTML = `${chips("virtuais")}
     <div class="migalhas">${mig}</div>
     <p class="muted peq">${id ? "" : "As pastas virtuais só existem na app: organizam as tuas tablaturas de outra maneira (ex.: Rock › Anos 80) sem mexer no disco. Um ficheiro pode estar em várias."}</p>
-    <div class="barra-acoes"><button class="sec peq" id="nova">＋ ${id ? "Subpasta" : "Pasta virtual"}</button>
+    <div class="barra-acoes"><button class="sec peq" id="nova">${I.mais} ${id ? "Subpasta" : "Pasta virtual"}</button>
       ${id ? `<button class="sec peq" id="ren">Mudar nome</button><button class="sec peq" id="mv">Mover…</button><button class="sec peq" id="del">Apagar pasta virtual</button>` : ""}</div>
     <div id="conteudo"></div>`;
   const c = $("#conteudo");
   if (!r.pastas.length && !r.ficheiros.length) c.innerHTML = `<div class="vazio">${id ? "Vazia. Junta ficheiros com «Organizar» ao abrir uma música, ou com «Selecionar» nas pastas do arquivo." : "Ainda não há pastas virtuais."}</div>`;
   else {
     const ul = h(`<ul class="lista"></ul>`).firstChild;
-    for (const p of r.pastas) ul.append(h(`<li><span>🗂️</span><a class="principal" href="#/virtuais/${p.id}"><div class="titulo">${esc(p.name)}</div><div class="sub">${p.n} ficheiro(s)</div></a></li>`));
+    for (const p of r.pastas) ul.append(h(`<li><span class="ico-caixa vf">${I.virtual}</span><a class="principal" href="#/virtuais/${p.id}"><div class="titulo">${esc(p.name)}</div><div class="sub">${p.n} ficheiro(s)</div></a></li>`));
     for (const f of r.ficheiros) {
       let li;
       if (f.disponivel) li = itemFicheiro(f);
       else li = h(`<li><span class="tipo">?</span><span class="principal"><div class="titulo muted">Ficheiro não encontrado</div><div class="sub">Pode ter sido apagado ou o disco está desligado</div></span></li>`).firstChild;
-      const b = h(`<button class="sec peq" title="Tirar desta pasta virtual">✕</button>`).firstChild;
+      const b = h(`<button class="sec peq" title="Tirar desta pasta virtual">${I.x}</button>`).firstChild;
       b.onclick = async () => { await api(`/api/virtuais/${id}/itens/${f.key}`, { method: "DELETE" }); route(); };
       li.append(b); ul.append(li);
     }
@@ -579,9 +625,9 @@ vistas.historico = async () => {
   for (const o of ops) {
     const quando = new Date(o.time * 1000).toLocaleString("pt-PT");
     const desc = o.op === "criar_pasta" ? esc(o.destino) : `${esc(o.origem)}<br>→ ${esc(o.destino)}`;
-    const li = h(`<li><div class="principal ${o.desfeita_por ? "desfeita" : ""}"><div class="titulo">${nomes[o.op] || o.op} ${o.tipo === "pasta" ? "📁" : ""}</div>
+    const li = h(`<li><div class="principal ${o.desfeita_por ? "desfeita" : ""}"><div class="titulo">${nomes[o.op] || o.op} ${o.tipo === "pasta" ? "(pasta)" : ""}</div>
       <div class="sub caminho" style="white-space:normal">${desc}</div><div class="sub">${quando}${o.desfaz ? ` · desfez a operação nº ${o.desfaz}` : ""}${o.desfeita_por ? " · desfeita" : ""}</div></div>
-      ${!o.desfeita_por && o.op !== "criar_pasta" ? `<button class="sec peq">↶ Desfazer</button>` : ""}</li>`).firstChild;
+      ${!o.desfeita_por && o.op !== "criar_pasta" ? `<button class="sec peq">${I.desfazer} Desfazer</button>` : ""}</li>`).firstChild;
     const b = li.querySelector("button");
     if (b) b.onclick = async () => { try { await post(`/api/historico/${o.id}/desfazer`); aviso2("Desfeito."); route(); } catch (e) { alert(e.message); } };
     ul.append(li);
@@ -603,14 +649,14 @@ async function painelOrganizar(f, el) {
       <div class="linha" style="margin:.4em 0 .9em"><button class="sec peq">Guardar dados</button>
         <span class="muted peq">Deixar artista ou título vazio volta ao valor automático. ✎ = editado na app.</span></div></form>
     <div class="peq muted">Tags</div>
-    <div class="etiquetas" id="o-tags">${tags.map(t => `<span class="etiqueta">${esc(t)}<button data-t="${esc(t)}" title="Tirar">✕</button></span>`).join("")}
-      <form id="o-tagf" class="linha" style="flex:1;min-width:12em"><input type="text" name="t" list="o-dl" placeholder="Nova tag (ex.: Drop D)"><button class="sec peq">＋</button></form>
+    <div class="etiquetas" id="o-tags">${tags.map(t => `<span class="etiqueta">${esc(t)}<button data-t="${esc(t)}" title="Tirar">${I.x}</button></span>`).join("")}
+      <form id="o-tagf" class="linha" style="flex:1;min-width:12em"><input type="text" name="t" list="o-dl" placeholder="Nova tag (ex.: Drop D)"><button class="sec peq" aria-label="Adicionar tag">${I.mais}</button></form>
       <datalist id="o-dl">${todasTags.map(t => `<option value="${esc(t.tag)}">`).join("")}</datalist></div>
     <div class="peq muted">Pastas virtuais</div>
-    <div class="etiquetas">${(f.pastas_virtuais || []).map(v => `<span class="etiqueta vf"><a href="#/virtuais/${v.id}" style="text-decoration:none">${esc(v.caminho)}</a><button data-vf="${v.id}" title="Tirar">✕</button></span>`).join("")}
-      <button class="sec peq" id="o-vf">＋ Pasta virtual</button></div>
+    <div class="etiquetas">${(f.pastas_virtuais || []).map(v => `<span class="etiqueta vf"><a href="#/virtuais/${v.id}" style="text-decoration:none">${esc(v.caminho)}</a><button data-vf="${v.id}" title="Tirar">${I.x}</button></span>`).join("")}
+      <button class="sec peq" id="o-vf">${I.virtual} Pasta virtual</button></div>
     ${f.source === "arquivo" && st.organizar_disco ? `<div class="peq muted">No disco</div>
-      <div class="etiquetas"><button class="sec peq" id="o-ren">Mudar nome do ficheiro</button><button class="sec peq" id="o-mv">Mover para outra pasta…</button></div>` : ""}
+      <div class="etiquetas"><button class="sec peq" id="o-ren">${I.editar} Mudar nome do ficheiro</button><button class="sec peq" id="o-mv">${I.mover} Mover para outra pasta…</button></div>` : ""}
   </div>`;
   const recarregar = () => route();
   $("#o-dados").onsubmit = async (e) => {
@@ -647,21 +693,21 @@ vistas.listas = async () => {
     ${listas ? `<form class="linha" id="nova"><input type="text" name="nome" placeholder="Nome da nova lista (ex.: Ensaio sábado)"><button>Criar</button></form><br>` : ""}
     <div id="ls"></div>
     <div class="cartao peq" style="margin-top:1.2em">
-      <h2>📱 No telemóvel</h2>
+      <h2>${I.telemovel} No telemóvel</h2>
       ${podeOffline
         ? `<p>As listas marcadas com «Guardar no telemóvel» ficam disponíveis sem ligação ao PC. Quando voltares a casa, carrega em «Atualizar listas guardadas» para receber as alterações (sentido único: PC → telemóvel).</p>
-           ${Object.keys(off).length && listas ? `<button class="sec" id="atualizar">⟳ Atualizar listas guardadas</button> <span id="atu-msg" class="muted"></span>` : ""}`
+           ${Object.keys(off).length && listas ? `<button class="sec" id="atualizar">${I.atualizar} Atualizar listas guardadas</button> <span id="atu-msg" class="muted"></span>` : ""}`
         : `<p>O modo offline não está ativo neste endereço (o browser só o permite em <code>https</code> ou com uma opção do Chrome — vê o LEIA-ME, secção «Modo offline no Android»). Entretanto podes usar «Descarregar ZIP» em cada lista.</p>`}
     </div>`;
   const ls = $("#ls");
   const fonte = listas || Object.values(off).map(l => ({ id: l.id, name: l.name, n: l.itens.length }));
-  if (!fonte.length) ls.innerHTML = `<div class="vazio">${listas ? "Ainda não tens listas. Cria uma acima, ou usa «＋ Lista» na pesquisa." : "Sem ligação ao PC e sem listas guardadas no telemóvel."}</div>`;
+  if (!fonte.length) ls.innerHTML = `<div class="vazio">${listas ? "Ainda não tens listas. Cria uma acima, ou usa «${I.mais} Lista» na pesquisa." : "Sem ligação ao PC e sem listas guardadas no telemóvel."}</div>`;
   else {
     const ul = h(`<ul class="lista"></ul>`).firstChild;
     for (const l of fonte) {
       const g = off[l.id];
-      ul.append(h(`<li><span>🎵</span><a class="principal" href="#/lista/${l.id}"><div class="titulo">${esc(l.name)}</div>
-        <div class="sub">${l.n} música(s)${g ? ` · 📱 guardada ${new Date(g.guardada).toLocaleDateString("pt-PT")}` : ""}</div></a></li>`));
+      ul.append(h(`<li><span class="ico-caixa">${I.listas}</span><a class="principal" href="#/lista/${l.id}"><div class="titulo">${esc(l.name)}</div>
+        <div class="sub">${l.n} música(s)${g ? ` · no telemóvel desde ${new Date(g.guardada).toLocaleDateString("pt-PT")}` : ""}</div></a></li>`));
     }
     ls.append(ul);
   }
@@ -679,14 +725,14 @@ vistas.lista = async (params, id) => {
   app.innerHTML = `
     <div class="migalhas"><a href="#/listas">← Listas</a></div>
     <div class="linha"><h1 style="margin:0">${esc(lista.name)}</h1><span class="espaco"></span>
-      ${isOffline ? `<span class="muted peq">📱 cópia no telemóvel</span>` : `<button class="sec peq" id="ren">Mudar nome</button><button class="sec peq" id="del">Apagar lista</button>`}</div>
+      ${isOffline ? `<span class="muted peq">${I.telemovel} cópia no telemóvel</span>` : `<button class="sec peq" id="ren">Mudar nome</button><button class="sec peq" id="del">Apagar lista</button>`}</div>
     ${isOffline ? "" : `<div class="linha" style="margin:.8em 0">
-      ${podeOffline ? `<button id="off">${guardada ? "⟳ Atualizar no telemóvel" : "📱 Guardar no telemóvel"}</button>${guardada ? `<button class="sec" id="unoff">Tirar do telemóvel</button>` : ""}` : ""}
-      <a class="btn sec" href="/api/listas/${id}/zip">⬇ Descarregar ZIP</a></div>
+      ${podeOffline ? `<button id="off">${guardada ? I.atualizar + " Atualizar no telemóvel" : I.telemovel + " Guardar no telemóvel"}</button>${guardada ? `<button class="sec" id="unoff">Tirar do telemóvel</button>` : ""}` : ""}
+      <a class="btn sec" href="/api/listas/${id}/zip">${I.descarregar} Descarregar ZIP</a></div>
       <div class="barra-progresso" hidden><div></div></div>`}
     <div id="itens"></div>`;
   const box = $("#itens");
-  if (!lista.itens.length) box.innerHTML = `<div class="vazio">Lista vazia. Usa «＋ Lista» na pesquisa ou nas pastas.</div>`;
+  if (!lista.itens.length) box.innerHTML = `<div class="vazio">Lista vazia. Usa «${I.mais} Lista» na pesquisa ou nas pastas.</div>`;
   else {
     const ul = h(`<ul class="lista"></ul>`).firstChild;
     lista.itens.forEach((it, i) => {
@@ -695,7 +741,7 @@ vistas.lista = async (params, id) => {
         <a class="principal" href="${it.disponivel ? `#/ver/${it.key}?lista=${id}` : "javascript:void 0"}">
           <div class="titulo">${esc(it.label)}</div>
           <div class="sub">${it.disponivel ? esc(it.relpath) : "Ficheiro já não está no arquivo (ou o disco está desligado)"}</div></a>
-        ${isOffline ? "" : `<button class="sec peq" data-a="up" title="Subir">↑</button><button class="sec peq" data-a="down" title="Descer">↓</button><button class="sec peq" data-a="rm" title="Tirar da lista">✕</button>`}</li>`).firstChild;
+        ${isOffline ? "" : `<button class="sec peq" data-a="up" title="Subir" aria-label="Subir">↑</button><button class="sec peq" data-a="down" title="Descer">↓</button><button class="sec peq" data-a="rm" title="Tirar da lista">${I.x}</button>`}</li>`).firstChild;
       li.querySelectorAll("button").forEach(b => b.onclick = async () => {
         const ordem = lista.itens.map(x => x.key);
         if (b.dataset.a === "rm") await api(`/api/listas/${id}/itens/${it.key}`, { method: "DELETE" });
@@ -769,8 +815,8 @@ vistas.ver = async (params, key) => {
   const ferr = $("#ferr"), corpo = $("#corpo");
   if (!isOffline && f.tags) painelOrganizar(f, $("#organizar")).catch(() => { });
   const botoesComuns = `<span class="espaco"></span>
-    ${isOffline ? "" : `<button class="sec peq" id="addl">＋ Lista</button>`}
-    <a class="btn sec peq" href="${ficheiroUrl}" target="_blank" rel="noopener">Abrir original</a>`;
+    ${isOffline ? "" : `<button class="sec peq" id="addl">${I.mais} Lista</button>`}
+    <a class="btn sec peq" href="${ficheiroUrl}" target="_blank" rel="noopener">${I.abrir} Original</a>`;
 
   if (TEXTO_EXTS.includes(f.kind)) {
     let semi = 0;
@@ -778,8 +824,8 @@ vistas.ver = async (params, key) => {
     ferr.innerHTML = `
       <span class="grupo"><button data-a="f-">A−</button><span id="fs">${prefs.tamanho}</span><button data-a="f+">A+</button></span>
       <span class="grupo" title="Transpor"><button data-a="t-">♭</button><span id="ts">0</span><button data-a="t+">♯</button></span>
-      <span class="grupo" title="Rolagem automática"><button data-a="r">▶︎ Rolar</button><button data-a="r-">−</button><span id="rs">3</span><button data-a="r+">+</button></span>
-      <button class="sec peq" data-a="edit">✎ Editar cópia</button>${botoesComuns}`;
+      <span class="grupo" title="Rolagem automática"><button data-a="r">${I.rolar} Rolar</button><button data-a="r-">−</button><span id="rs">3</span><button data-a="r+">+</button></span>
+      <button class="sec peq" data-a="edit">${I.editar} Editar cópia</button>${botoesComuns}`;
     let vel = 3;
     const desenhar = () => {
       corpo.innerHTML = f.kind === "chordpro" ? `<div class="cp">${renderChordPro(texto, semi)}</div>` : `<div class="tab-texto">${renderTexto(texto, semi)}</div>`;
@@ -790,8 +836,8 @@ vistas.ver = async (params, key) => {
       if (a === "f+" || a === "f-") { prefs.tamanho = Math.min(40, Math.max(10, prefs.tamanho + (a === "f+" ? 1 : -1))); guardarPrefs(); $("#fs").textContent = prefs.tamanho; }
       if (a === "t+" || a === "t-") { semi = (semi + (a === "t+" ? 1 : -1) + 12) % 12; const s = semi > 6 ? semi - 12 : semi; $("#ts").textContent = s > 0 ? "+" + s : s; semi = s; desenhar(); }
       if (a === "r") {
-        if (rolagem) { clearInterval(rolagem); rolagem = null; ev.target.textContent = "▶︎ Rolar"; }
-        else { rolagem = setInterval(() => window.scrollBy(0, 1), 140 - vel * 12); ev.target.textContent = "⏸ Parar"; }
+        if (rolagem) { clearInterval(rolagem); rolagem = null; ev.target.closest("button").innerHTML = `${I.rolar} Rolar`; }
+        else { rolagem = setInterval(() => window.scrollBy(0, 1), 140 - vel * 12); ev.target.closest("button").innerHTML = `${I.pausa} Parar`; }
       }
       if (a === "r+" || a === "r-") {
         vel = Math.min(10, Math.max(1, vel + (a === "r+" ? 1 : -1))); $("#rs").textContent = vel;
@@ -806,13 +852,13 @@ vistas.ver = async (params, key) => {
     ferr.innerHTML = botoesComuns;
     const movel = /Android|iPhone|iPad/i.test(navigator.userAgent);
     corpo.innerHTML = movel
-      ? `<div class="cartao"><p>No Android o PDF abre no leitor de PDF do telemóvel.</p><a class="btn" href="${ficheiroUrl}" target="_blank" rel="noopener">📄 Abrir PDF</a></div>`
+      ? `<div class="cartao"><p>No Android o PDF abre no leitor de PDF do telemóvel.</p><a class="btn" href="${ficheiroUrl}" target="_blank" rel="noopener">${I.ficheiro} Abrir PDF</a></div>`
       : `<iframe class="pdf" src="${ficheiroUrl}"></iframe>`;
   } else if (f.kind === "guitarpro" || f.kind === "musicxml") {
     ferr.innerHTML = `
       <select id="pista" style="width:auto"></select>
       <select id="perfil" style="width:auto"><option value="Tab">Só tablatura</option><option value="ScoreTab">Pauta + tablatura</option><option value="Score">Só pauta</option></select>
-      <span class="grupo"><button id="play" disabled>▶︎ Ouvir</button><button id="stop">■</button></span>${botoesComuns}`;
+      <span class="grupo"><button id="play" disabled>${I.play} Ouvir</button><button id="stop" aria-label="Parar">${I.parar}</button></span>${botoesComuns}`;
     corpo.innerHTML = `<p class="muted peq" id="at-msg">A desenhar a partitura…</p><div id="at-wrap"><div id="at"></div></div>`;
     await carregarAlphaTab();
     const buf = await (await fetch(ficheiroUrl)).arrayBuffer();
@@ -821,7 +867,7 @@ vistas.ver = async (params, key) => {
       core: { fontDirectory: "/vendor/alphatab/font/", useWorkers: false },
       display: { staveProfile: "Tab", scale: window.innerWidth < 600 ? 0.8 : 1.0 },
       player: {
-        playerMode: 2, soundFont: "/vendor/alphatab/soundfont/sonivox.sf2", scrollOffsetY: -80,
+        playerMode: 2, soundFont: "/vendor/alphatab/soundfont/sonivox.sf2", scrollOffsetY: -80, scrollMode: 0,
         outputMode: window.isSecureContext ? 0 : 1,
       },
     });
@@ -834,7 +880,10 @@ vistas.ver = async (params, key) => {
     atApi.renderFinished.on(() => { const m = $("#at-msg"); if (m) { m.remove(); window.scrollTo(0, 0); } });
     atApi.error.on(e => { const m = $("#at-msg"); if (m) m.innerHTML = `Não foi possível desenhar este ficheiro (${esc(e?.message || e)}). Usa «Abrir original».`; });
     atApi.playerReady.on(() => { $("#play").disabled = false; });
-    atApi.playerStateChanged.on(e => { $("#play").textContent = e.state === 1 ? "⏸ Pausa" : "▶︎ Ouvir"; });
+    atApi.playerStateChanged.on(e => {
+      // só acompanha a partitura com a página enquanto está a tocar
+      const modo = e.state === 1 ? 1 : 0;
+      if (atApi.settings.player.scrollMode !== modo) { atApi.settings.player.scrollMode = modo; atApi.updateSettings(); } $("#play").innerHTML = e.state === 1 ? `${I.pausa} Pausa` : `${I.play} Ouvir`; });
     $("#play").onclick = () => atApi.playPause();
     $("#stop").onclick = () => atApi.stop();
     $("#perfil").onchange = (e) => { atApi.settings.display.staveProfile = alphaTab.StaveProfile[e.target.value]; atApi.updateSettings(); atApi.render(); };
@@ -910,11 +959,11 @@ vistas.definicoes = async () => {
   const porTipo = st.contagens.filter(c => c.source === "arquivo").map(c => `${TIPOS[c.kind] || c.kind}: ${c.n}`).join(" · ");
   const ix = st.indexacao;
   app.innerHTML = `<h1>Definições</h1>
-    <div class="cartao"><h2>Arquivo (só leitura)</h2>
+    <div class="cartao"><h2>Arquivo</h2>
       <p class="caminho">${esc(st.arquivo || "— ainda não escolhido —")} ${st.arquivo ? (st.arquivo_ligado ? `<span class="ok-txt">● ligado</span>` : `<span class="erro-txt">● não encontrado (disco desligado?)</span>`) : ""}</p>
       <p>${cont.arquivo || 0} ficheiros indexados${porTipo ? ` <span class="muted peq">(${porTipo})</span>` : ""}. Recebidos do telemóvel: ${cont.recebidos || 0}.</p>
       <p class="muted peq">${ix.a_indexar ? `A indexar… (${ix.processados} ficheiros vistos)` : esc(ix.mensagem || "")}</p>
-      <div class="linha"><button class="sec" id="reind">⟳ Reindexar agora</button></div>
+      <div class="linha"><button class="sec" id="reind">${I.atualizar} Reindexar agora</button></div>
       ${st.local ? `<hr style="border:0;border-top:1px solid var(--line);margin:1em 0">
         <form class="linha" id="cfg"><input type="text" name="arquivo" placeholder="Ex.: E:\\Tablaturas" value="${esc(st.arquivo)}"><button>Usar esta pasta</button></form>
         <p class="muted peq">Escreve o caminho da pasta do arquivo no disco externo. A app só lê dessa pasta.</p>` : `<p class="muted peq">A pasta do arquivo só pode ser mudada no próprio PC.</p>`}
@@ -923,10 +972,13 @@ vistas.definicoes = async () => {
       <p>Com o telemóvel na mesma rede Wi-Fi, abre no Chrome: <b class="caminho">${esc(st.endereco)}</b></p>
       <p class="muted peq">Depois, no menu ⋮ do Chrome, escolhe «Adicionar ao ecrã principal».</p></div>
     <div class="cartao"><h2>Aspeto</h2>
-      <label><input type="checkbox" id="escuro" ${prefs.escuro ? "checked" : ""}> Modo escuro (bom para palco)</label></div>
+      <div class="temas">${Object.entries(TEMAS).map(([k, t]) => `
+        <button type="button" class="tema-cartao ${k === prefs.tema ? "ativo" : ""}" data-tema-op="${k}">
+          <span class="amostra" data-tema="${k}"><i></i><i></i><i></i><b>Am</b></span>
+          <span><strong>${t.nome}</strong><br><span class="muted peq">${t.desc}</span></span></button>`).join("")}</div></div>
     <p class="muted peq">Versão ${esc(st.versao)} · Modo offline ${podeOffline ? "disponível" : "indisponível neste endereço"}.</p>`;
   $("#reind").onclick = async () => { await post("/api/reindexar"); setTimeout(route, 800); };
-  $("#escuro").onchange = (e) => { prefs.escuro = e.target.checked; guardarPrefs(); };
+  app.querySelectorAll("[data-tema-op]").forEach(b => b.onclick = () => { prefs.tema = b.dataset.temaOp; guardarPrefs(); route(); });
   const cfg = $("#cfg");
   if (cfg) cfg.onsubmit = async (e) => {
     e.preventDefault();
@@ -954,6 +1006,12 @@ async function route() {
     app.innerHTML = `<div class="vazio erro-txt">${esc(e.message)}</div>`;
   }
 }
+preencherIcones();
+$("#tema-rapido").onclick = () => {
+  const k = Object.keys(TEMAS); prefs.tema = k[(k.indexOf(prefs.tema) + 1) % k.length]; guardarPrefs();
+  aviso(`Tema: ${TEMAS[prefs.tema].nome}`, true); setTimeout(() => aviso(""), 1500);
+  if (location.hash.startsWith("#/definicoes")) route();
+};
 window.addEventListener("hashchange", route);
 window.addEventListener("online", () => { api("/api/estado").then(enviarPendentes).catch(() => { }); });
 route();

@@ -1,5 +1,5 @@
 /* Service worker: permite usar as listas guardadas sem ligação ao PC. */
-const SHELL = "tablaturas-app-v1";
+const SHELL = "tablaturas-app-v2";
 const FICHEIROS = "tablaturas-ficheiros-v1";
 const SHELL_URLS = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
